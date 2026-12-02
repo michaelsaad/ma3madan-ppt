@@ -243,6 +243,9 @@ async function dial(target, { quiet = false } = {}) {
             // The computer isn't there (off, or the remote is off): wait here, it may come.
             if (!m.online && !remoteSet) setLinkState('offline');
             else if (m.online && link.state === 'offline') dial(target, { quiet: true });
+            // The computer came back with a new connection while this offer waited on its old,
+            // dead one (its network dropped): ask again now, not after the time-out.
+            else if (!first && m.online && link.state === 'connecting' && !remoteSet) dial(target, { quiet: true });
             // Connected, and the computer's room has a new holder (the other app took the link
             // over, or the app restarted): the old connection is gone, connect to the new one now.
             // (Only if the connection really is gone: the same app may just have reconnected.)
