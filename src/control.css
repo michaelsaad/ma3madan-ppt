@@ -120,12 +120,10 @@ body.previewing .on-air-return { display: inline-block; }
 .tag.live { background: var(--gold-soft); border-color: var(--gold); color: var(--gold); }
 
 /* ---------- layout ---------- */
-#layout { display: grid; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr) var(--sec-w, 280px); min-height: 0; }
-body.side-hidden #layout { grid-template-columns: 0 minmax(0, 1fr) var(--sec-w, 280px); }
-body.sec-hidden #layout { grid-template-columns: var(--side-w, 300px) minmax(0, 1fr) 0; }
-body.side-hidden.sec-hidden #layout { grid-template-columns: 0 minmax(0, 1fr) 0; }
-body.side-hidden #side, body.sec-hidden #secSide { visibility: hidden; }
-#sidebarBtn.on, #sectionsBtn.on { color: var(--accent); }
+#layout { display: grid; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); min-height: 0; }
+body.side-hidden #layout { grid-template-columns: 0 minmax(0, 1fr); }
+body.side-hidden #side { visibility: hidden; }
+#sidebarBtn.on { color: var(--accent); }
 #side {
   position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0;
   background: var(--panel); border-inline-end: 1px solid var(--line);
@@ -133,41 +131,6 @@ body.side-hidden #side, body.sec-hidden #secSide { visibility: hidden; }
 #sideGrip { position: absolute; top: 0; bottom: 0; inset-inline-end: -4px; width: 8px; cursor: col-resize; z-index: 5; }
 .side-top { padding: 12px; display: grid; gap: 10px; }
 
-/* Sections, on the other side */
-#secSide {
-  position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0;
-  background: var(--panel); border-inline-start: 1px solid var(--line);
-}
-#secGrip { position: absolute; top: 0; bottom: 0; inset-inline-start: -4px; width: 8px; cursor: col-resize; z-index: 5; }
-.sec-side-top { display: flex; align-items: center; gap: 8px; padding: 14px 14px 2px; }
-.sec-side-top b { font-size: 15px; }
-.sec-side-deck { padding: 0 14px 8px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.srow { border-radius: 8px; }
-.srow + .srow { margin-top: 2px; }
-.srow-head { display: flex; align-items: center; gap: 4px; padding: 2px; border-radius: 8px; border: 1px solid transparent; }
-.srow-head:hover { background: var(--hover); }
-.srow .caret-btn { padding: 6px 4px; border: 0; background: transparent; color: var(--muted); }
-.srow .caret-btn svg { width: 16px; height: 16px; transition: transform .15s; }
-.srow:not(.open) .caret-btn svg { transform: rotate(-90deg); }
-html[dir=rtl] .srow:not(.open) .caret-btn svg { transform: rotate(90deg); }
-.srow .go { flex: 1; min-width: 0; justify-content: space-between; padding: 7px 8px; border: 0; background: transparent; text-align: start; }
-.srow .go b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.srow .go .count { color: var(--muted); font-size: 12px; flex: none; }
-.srow.current > .srow-head { background: var(--gold-soft); border-color: var(--gold); }
-.srow.current > .srow-head b { color: var(--gold); }
-.srow.picked > .srow-head { background: var(--selected); border-color: var(--selected-line); }
-.srow-slides { display: none; padding: 2px 0 6px; padding-inline-start: 22px; }
-.srow.open .srow-slides { display: grid; gap: 2px; }
-.sslide { display: grid; grid-template-columns: 56px 1fr; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
-.sslide:hover { background: var(--hover); }
-.sslide .pic { position: relative; width: 56px; aspect-ratio: var(--ratio, 16/9); border-radius: 4px; background: var(--slide-bg) center/contain no-repeat; border: 1px solid var(--line); }
-.sslide .pic .no { position: absolute; inset-inline-start: 2px; top: 2px; font-size: 10px; background: rgba(0,0,0,.65); color: #fff; border-radius: 4px; padding: 0 4px; }
-.sslide .t { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sslide.current { background: var(--gold-soft); }
-.sslide.current .t { color: var(--gold); }
-.sslide.current .pic { border-color: var(--gold); }
-.sslide.picked { background: var(--selected); }
-.sslide.hidden-slide .pic { opacity: .45; }
 .sec-empty { padding: 12px 14px; color: var(--muted); font-size: 13px; }
 
 /* The program: tonight's presentations, in order */
@@ -237,16 +200,21 @@ html[dir=rtl] .group.collapsed .group-head .caret { transform: rotate(90deg); }
 .sec { margin-top: 10px; }
 .sec-head {
   position: sticky; top: -8px; z-index: 2; background: var(--bg);
-  display: flex; align-items: center; gap: 8px; padding: 8px 4px; cursor: pointer; border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line);
 }
-.sec-head .caret { transition: transform .15s; color: var(--muted); }
-.sec.collapsed .sec-head .caret { transform: rotate(-90deg); }
-html[dir=rtl] .sec.collapsed .sec-head .caret { transform: rotate(90deg); }
+/* The sections' names on top of the slides: a click goes there. */
+.sec-jump { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 4px 4px; }
+.sec-jump .chip {
+  padding: 5px 12px; border-radius: 999px; font-size: 13px; border: 1px solid var(--line); background: var(--panel); color: inherit;
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sec-jump .chip:hover { background: var(--hover); }
+.sec-jump .chip.on { border-color: var(--accent); color: var(--accent); }
+.sec-jump .chip.live { border-color: var(--gold); color: var(--gold); background: var(--gold-soft); }
 .sec-head b { font-size: 15px; }
 .sec-head .count { color: var(--muted); font-size: 12px; }
 .sec-head .sec-play { margin-inline-start: auto; padding: 4px 10px; font-size: 12px; }
 .sec.current-sec .sec-head b { color: var(--gold); }
-.sec.collapsed .slides { display: none; }
 .slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--thumb, 220px), 1fr)); gap: 14px; padding: 12px 4px; }
 .card { cursor: pointer; display: grid; gap: 6px; min-width: 0; }
 .card .pic {
@@ -271,7 +239,11 @@ html[dir=rtl] .sec.collapsed .sec-head .caret { transform: rotate(90deg); }
 .clock { font-size: 18px; color: var(--muted); font-variant-numeric: tabular-nums; direction: ltr; }
 button.armed { background: var(--live); border-color: var(--live); color: #fff; }
 .pv-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 32%); gap: 16px; padding: 14px 16px; min-height: 0; }
-.pv-main { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: 10px; min-height: 0; min-width: 0; }
+.pv-main { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
+/* The live slide takes the slide's own shape, as big as its room allows (sized in control.js
+   fitSlide): no black bands, and the buttons right under it. */
+.stage { display: flex; justify-content: center; flex: none; min-width: 0; }
+.stage .slide-box.current { width: 100%; aspect-ratio: var(--ar, 1.7778); border-radius: 6px; flex: none; }
 .slide-box { position: relative; background: var(--slide-bg); border-radius: 8px; overflow: hidden; min-height: 0; }
 .slide-box.current { cursor: pointer; box-shadow: 0 0 0 2px var(--gold); }
 .slide-box video, .slide-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
@@ -289,15 +261,6 @@ button.armed { background: var(--live); border-color: var(--live); color: #fff; 
 .counter { display: inline-flex; align-items: center; gap: 4px; font-size: 16px; direction: ltr; }
 .counter input { width: 54px; text-align: center; font-size: 16px; font-weight: 600; padding: 6px; }
 .sep { width: 1px; height: 28px; background: var(--line); margin: 0 4px; }
-.strip { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; align-items: flex-end; }
-.strip .sec-chip {
-  flex: none; align-self: stretch; display: grid; place-content: center; padding: 0 12px; border-radius: 8px;
-  background: var(--panel-2); border: 1px solid var(--line); font-size: 12px; font-weight: 600; cursor: pointer; max-width: 160px; text-align: center;
-}
-.strip .sec-chip.current { border-color: var(--gold); color: var(--gold); }
-.strip .sec-chip:hover { background: var(--hover); }
-.strip .card { flex: none; width: 128px; }
-.strip .card .cap { display: none; }
 .pv-side { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 8px; min-height: 0; min-width: 0; }
 .pv-label { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .pv-label .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
@@ -403,15 +366,14 @@ body.dragging .drop-zone { display: grid; }
 button.danger-fill { background: var(--live); border-color: var(--live); color: #fff; }
 button.danger-fill:hover { filter: brightness(1.1); background: var(--live); }
 /* The two panels swap sides in Arabic: so do their buttons' pictures. */
-html[dir=rtl] #sidebarBtn svg, html[dir=rtl] #sectionsBtn svg { transform: scaleX(-1); }
+html[dir=rtl] #sidebarBtn svg { transform: scaleX(-1); }
 
 /* A small window: a side panel that doesn't fit floats over the middle (its button opens it). */
-body.side-float #side, body.sec-float #secSide {
+body.side-float #side {
   visibility: visible; position: fixed; top: 56px; bottom: 0; z-index: 45; box-shadow: 0 12px 40px var(--shadow);
 }
 body.side-float #side { inset-inline-start: 0; width: var(--side-w, 300px); }
-body.sec-float #secSide { inset-inline-end: 0; width: var(--sec-w, 280px); }
-body.side-float #sideGrip, body.sec-float #secGrip { display: none; }
+body.side-float #sideGrip { display: none; }
 
 /* The middle fits whatever room it has: nothing spills under the panels. */
 #main { overflow: hidden; container-type: inline-size; }
@@ -427,8 +389,8 @@ body.side-float #sideGrip, body.sec-float #secGrip { display: none; }
 }
 @container (max-width: 760px) {
   /* Presenter view: the next slide and the notes under the live slide. */
-  .pv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 1fr) auto; overflow-y: auto; }
-  .pv-side { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: auto minmax(160px, auto); column-gap: 12px; }
+  .pv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow-y: auto; }
+  .pv-side { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: auto minmax(160px, 1fr); column-gap: 12px; }
   .pv-side > :nth-child(1) { grid-column: 1; grid-row: 1; }
   .pv-side > :nth-child(2) { grid-column: 1; grid-row: 2; align-self: start; }
   .pv-side > :nth-child(3) { grid-column: 2; grid-row: 1; }

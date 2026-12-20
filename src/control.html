@@ -35,9 +35,7 @@
   <symbol id="i-text-down" viewBox="0 0 24 24"><path d="M3 19l5-14 5 14M5 14h6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 12h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-pp" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M8 21h8M12 17v4M8.5 13V8h2.2a1.8 1.8 0 0 1 0 3.6H8.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" stroke="currentColor" stroke-width="2" fill="none"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
-  <symbol id="i-sections" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="15" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M15 4v15M18 8.5h.01M18 12h.01M18 15.5h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 </svg>
 
 <header>
@@ -51,10 +49,8 @@
   </div>
   <span class="grow"></span>
   <button id="remoteBtn" class="icon ghost" data-i18n-title="remoteTitle"><svg><use href="#i-phone"/></svg></button>
-  <button id="keysBtn" class="icon ghost" data-i18n-title="shortcuts"><svg><use href="#i-keyboard"/></svg></button>
   <button id="settingsBtn" class="icon ghost" data-i18n-title="settings"><svg><use href="#i-gear"/></svg></button>
   <button id="sidebarBtn" class="icon ghost" data-i18n-title="tSidebar"><svg><use href="#i-sidebar"/></svg></button>
-  <button id="sectionsBtn" class="icon ghost" data-i18n-title="tSectionsBar"><svg><use href="#i-sections"/></svg></button>
 </header>
 
 <div id="layout">
@@ -104,10 +100,12 @@
       </div>
       <div class="pv-body">
         <div class="pv-main">
-          <div id="current" class="slide-box current" data-i18n-title="tClickThrough">
-            <video id="live" autoplay muted playsinline></video>
-            <img id="currentImg" alt="">
-            <div id="screenBadge" class="screen-badge" hidden></div>
+          <div class="stage">
+            <div id="current" class="slide-box current" data-i18n-title="tClickThrough">
+              <video id="live" autoplay muted playsinline></video>
+              <img id="currentImg" alt="">
+              <div id="screenBadge" class="screen-badge" hidden></div>
+            </div>
           </div>
           <div class="pv-controls">
             <button id="prevBtn" class="big" data-i18n-title="tPrev"><svg><use href="#i-prev"/></svg></button>
@@ -120,7 +118,6 @@
             <span class="grow"></span>
             <button id="endBtn" class="danger-btn"><svg><use href="#i-stop"/></svg><span data-i18n="endShow">End show</span><kbd>Esc</kbd></button>
           </div>
-          <div id="strip" class="strip"></div>
         </div>
         <div class="pv-side">
           <div class="pv-label"><span data-i18n="nextSlide">Next</span><span id="nextInfo" class="muted"></span></div>
@@ -141,12 +138,6 @@
     </section>
   </main>
 
-  <aside id="secSide">
-    <div class="sec-side-top"><b data-i18n="sections">Sections</b><span id="secSideTag" class="tag"></span></div>
-    <div id="secSideDeck" class="muted sec-side-deck"></div>
-    <div class="side-scroll" id="secList"></div>
-    <div id="secGrip" data-i18n-title="tSideGrip"></div>
-  </aside>
 </div>
 
 <div id="dropZone" class="drop-zone"><div data-i18n="dropHere">Drop PowerPoint files here</div></div>

@@ -20,8 +20,6 @@ let displays = { displays: [], showOn: 'auto' };
 let pvGridOpen = false;
 // Sections start closed, the one on the projector marked; open them by hand. Open is open
 // everywhere: the sections panel, the slide grid and "All slides" (per presentation).
-const expandedSecs = new Set();
-try { localStorage.removeItem('collapsedSections'); } catch {}
 
 const deckOf = p => open.find(d => same(d.path, p));
 const activeDeck = () => deckOf(active);
@@ -353,7 +351,7 @@ async function openDeck(p, background) {
 function activate(p) {
   active = p;
   pvGridOpen = false;
-  if (floatOpen.side) { floatOpen.side = false; setPanels(); } // picked from the floating library
+  if (sideFloatOpen) { sideFloatOpen = false; setPanels(); } // picked from the floating library
   render();
 }
 
@@ -393,76 +391,18 @@ function sectionsOf(d) {
   return [{ name: '', first: 1, count: d.slides.length, index: 1 }];
 }
 const sectionOfSlide = (d, n) => sectionsOf(d).find(s => n >= s.first && n < s.first + s.count) || sectionsOf(d)[0];
-const secKey = (d, sec) => d.path.toLowerCase() + '|' + sec.index;
 
-// ---------- the sections panel ----------
-// The sections of the presentation in the middle, the same everywhere: a click on a section (or
-// a slide) goes there when it's on the screen, or picks it when it's only looked at; the arrow
-// opens the section's slides. The live section is marked.
-let secSideKey = '';
-function renderSections() {
-  const d = activeDeck(), box = $('secList');
-  const live = isLive(d);
-  const here = live ? show.slide : selected;
-  const key = d ? [d.path, live, here, d.ready, [...expandedSecs].join(','), LANG].join('|') : LANG;
-  if (key === secSideKey) return;
-  secSideKey = key;
-  const keep = box.scrollTop;
-  box.innerHTML = '';
-  $('secSideDeck').textContent = d ? baseName(d.name) : '';
-  $('secSideTag').textContent = d ? (live ? t('liveTag') : show.running ? t('previewTag') : '') : '';
-  $('secSideTag').className = 'tag' + (live ? ' live' : '');
-  $('secSideTag').hidden = !$('secSideTag').textContent;
-  if (!d) { box.innerHTML = `<div class="sec-empty">${esc(t('noDeckSections'))}</div>`; return; }
-  box.style.setProperty('--ratio', `${d.width}/${d.height}`);
-  const secs = sectionsOf(d);
-  const act = n => (live ? api.showCmd({ action: 'go', n }) : pick(d, n));
-  for (const sec of secs) {
-    const k = secKey(d, sec);
-    const single = secs.length === 1 && !sec.name;
-    const has = here >= sec.first && here < sec.first + sec.count;
-    const row = document.createElement('div');
-    row.className = 'srow' + (single || expandedSecs.has(k) ? ' open' : '') + (has && !single ? (live ? ' current' : ' picked') : '');
-    if (!single) {
-      const head = document.createElement('div');
-      head.className = 'srow-head';
-      head.innerHTML = `<button class="caret-btn" title="${esc(t('tOpenSection'))}"><svg><use href="#i-caret"/></svg></button>
-        <button class="go" title="${esc(live ? t('goToSection', { name: sec.name }) : '')}"><b>${esc(sec.name || t('untitledSection'))}</b><span class="count">${sec.count}</span></button>`;
-      head.querySelector('.caret-btn').onclick = () => { expandedSecs.has(k) ? expandedSecs.delete(k) : expandedSecs.add(k); renderSections(); if (!live) renderDeck(); };
-      head.querySelector('.go').onclick = () => act(sec.first);
-      head.querySelector('.go').ondblclick = () => { if (!live) startShow(sec.first); };
-      row.appendChild(head);
-    }
-    const list = document.createElement('div');
-    list.className = 'srow-slides';
-    if (single || expandedSecs.has(k)) {
-      for (let n = sec.first; n < sec.first + sec.count; n++) {
-        const s = d.slides[n - 1], src = thumbUrl(d, n);
-        const el = document.createElement('div');
-        el.className = 'sslide' + (n === here ? (live ? ' current' : ' picked') : '') + (s.hidden ? ' hidden-slide' : '');
-        el.innerHTML = `<div class="pic" ${src ? `style="background-image:url('${src.replace(/'/g, '%27')}')"` : ''}><span class="no">${n}</span></div><div class="t">${esc(s.title || t('slideN', { n }))}</div>`;
-        el.onclick = () => act(n);
-        el.ondblclick = () => { if (!live) startShow(n); };
-        list.appendChild(el);
-      }
-    }
-    row.appendChild(list);
-    box.appendChild(row);
-  }
-  box.scrollTop = keep;
-}
-// Pick a slide of a presentation that's only looked at: selected in the grid, its section open.
-function pick(d, n) {
+// Pick a slide of a presentation that's only looked at: selected in the grid.
+function pick(n) {
   selected = n;
-  expandedSecs.add(secKey(d, sectionOfSlide(d, n)));
-  renderDeck(); renderSections();
+  renderDeck();
   $('grid').querySelector('.card.selected')?.scrollIntoView({ block: 'nearest' });
 }
 
 function slideCard(d, s, opts = {}) {
   const el = document.createElement('div');
   const cur = isLive(d) && show.slide === s.index;
-  el.className = 'card' + (cur ? ' current' : '') + (!isLive(d) && s.index === selected && !opts.strip ? ' selected' : '') + (s.hidden ? ' hidden-slide' : '');
+  el.className = 'card' + (cur ? ' current' : '') + (!isLive(d) && s.index === selected ? ' selected' : '') + (s.hidden ? ' hidden-slide' : '');
   el.dataset.n = s.index;
   const src = thumbUrl(d, s.index);
   el.innerHTML = `<div class="pic" ${src ? `style="background-image:url('${src.replace(/'/g, '%27')}')"` : ''}><span class="no">${s.index}</span>${s.clicks ? `<span class="anim" title="${esc(t('tClicks', { n: s.clicks }))}">✦ ${s.clicks}</span>` : ''}</div>
@@ -473,41 +413,52 @@ function slideCard(d, s, opts = {}) {
     selected = s.index;
     for (const c of document.querySelectorAll('#grid .card.selected')) c.classList.remove('selected');
     el.classList.add('selected');
-    renderSections(); renderStartButtons();
+    renderStartButtons();
   };
   el.ondblclick = () => { if (!isLive(d)) startShow(s.index); };
   return el;
 }
 
+// Every slide, under its section's name. With sections, their names on top: a click goes there
+// (scrolls to it here; on the screen too while it's showing).
 function renderGrid(box, d, opts = {}) {
   const keep = box.scrollTop;
   box.innerHTML = '';
   box.style.setProperty('--ratio', `${d.width}/${d.height}`);
   const secs = sectionsOf(d);
-  const curSec = isLive(d) ? sectionOfSlide(d, show.slide) : null;
+  const live = isLive(d);
+  const curSec = live ? sectionOfSlide(d, show.slide) : sectionOfSlide(d, selected);
+  const named = secs.length > 1 || !!secs[0].name;
+  const goSec = (sec, wrap) => {
+    if (live) { api.showCmd({ action: 'go', n: sec.first }); if (opts.closeGrid) closePvGrid(); return; }
+    selected = sec.first; renderStartButtons();
+    for (const c of box.querySelectorAll('.card.selected')) c.classList.remove('selected');
+    wrap.querySelector('.card')?.classList.add('selected');
+    wrap.scrollIntoView({ block: 'start' });
+  };
+  let jump = null;
+  if (named && secs.length > 1) {
+    jump = document.createElement('div');
+    jump.className = 'sec-jump';
+    box.appendChild(jump);
+  }
   for (const sec of secs) {
-    const key = secKey(d, sec);
-    const named = !!(sec.name || secs.length > 1);
     const wrap = document.createElement('div');
-    wrap.className = 'sec' + (named && !opts.allOpen && !expandedSecs.has(key) ? ' collapsed' : '') + (curSec === sec || curSec?.index === sec.index ? ' current-sec' : '');
+    wrap.className = 'sec' + (curSec?.index === sec.index ? ' current-sec' : '');
     if (named) {
       const head = document.createElement('div');
       head.className = 'sec-head';
-      head.innerHTML = `<svg class="caret"><use href="#i-caret"/></svg><b>${esc(sec.name || t('untitledSection'))}</b><span class="count">${esc(sec.count === 1 ? t('oneSlide') : t('slidesCount', { n: sec.count }))}</span>
-        <button class="sec-play small"><svg><use href="#i-play"/></svg>${esc(isLive(d) ? t('goHere') : t('startHere'))}</button>`;
-      head.onclick = e => {
-        if (e.target.closest('.sec-play')) {
-          if (isLive(d)) { api.showCmd({ action: 'go', n: sec.first }); if (opts.closeGrid) closePvGrid(); }
-          else startShow(sec.first);
-          return;
-        }
-        // In "All slides" every section is open: its title goes there.
-        if (opts.allOpen) { if (isLive(d)) { api.showCmd({ action: 'go', n: sec.first }); closePvGrid(); } return; }
-        expandedSecs.has(key) ? expandedSecs.delete(key) : expandedSecs.add(key);
-        wrap.classList.toggle('collapsed', !expandedSecs.has(key));
-        renderSections();
-      };
+      head.innerHTML = `<b>${esc(sec.name || t('untitledSection'))}</b><span class="count">${esc(sec.count === 1 ? t('oneSlide') : t('slidesCount', { n: sec.count }))}</span>
+        <button class="sec-play small"><svg><use href="#i-play"/></svg>${esc(live ? t('goHere') : t('startHere'))}</button>`;
+      head.querySelector('.sec-play').onclick = () => (live ? goSec(sec, wrap) : startShow(sec.first));
       wrap.appendChild(head);
+    }
+    if (jump) {
+      const chip = document.createElement('button');
+      chip.className = 'chip' + (curSec?.index === sec.index ? (live ? ' live' : ' on') : '');
+      chip.textContent = sec.name || t('untitledSection');
+      chip.onclick = () => goSec(sec, wrap);
+      jump.appendChild(chip);
     }
     const grid = document.createElement('div');
     grid.className = 'slides';
@@ -566,28 +517,51 @@ function liveArea(v) {
   if (!Array.isArray(c) || c.length !== 4 || !(c[2] > 0.2 && c[3] > 0.2)) return { x: 0, y: 0, w: v.videoWidth, h: v.videoHeight };
   return { x: c[0] * v.videoWidth, y: c[1] * v.videoHeight, w: c[2] * v.videoWidth, h: c[3] * v.videoHeight };
 }
-// The live picture placed so that only that part shows, fitted in the box like the slide image.
-// (object-view-box doesn't apply to a live capture.)
+// The slide itself inside the live picture: the show window has the screen's shape (and in a
+// window, PowerPoint's bars too); the slide sits letterboxed inside it.
+function slideArea(v) {
+  const a = liveArea(v), d = deckOf(show.path);
+  if (!d) return a;
+  const ar = d.width / d.height;
+  if (a.w / a.h > ar) { const w = a.h * ar; return { x: a.x + (a.w - w) / 2, y: a.y, w, h: a.h }; }
+  const h = a.w / ar; return { x: a.x, y: a.y + (a.h - h) / 2, w: a.w, h };
+}
+// The live picture placed so that just the slide fills the box (which has the slide's shape):
+// no black bands, no PowerPoint bars. (object-view-box doesn't apply to a live capture.)
 function applyCrop() {
-  const v = $('live'), box = $('current'), c = show.crop;
-  const ok = Array.isArray(c) && c.length === 4 && c[2] > 0.2 && c[3] > 0.2 && v.videoWidth && v.videoHeight;
-  if (!ok) { for (const k of ['width', 'height', 'left', 'top', 'inset', 'objectFit', 'clipPath']) v.style[k] = ''; return; }
-  const W = box.clientWidth, H = box.clientHeight, a = liveArea(v);
-  let aw = W, ah = W * a.h / a.w;
-  if (ah > H) { ah = H; aw = H * a.w / a.h; }
-  const vw = aw / c[2], vh = ah / c[3];
-  Object.assign(v.style, { inset: 'auto', right: 'auto', bottom: 'auto', objectFit: 'fill', width: vw + 'px', height: vh + 'px', left: ((W - aw) / 2 - c[0] * vw) + 'px', top: ((H - ah) / 2 - c[1] * vh) + 'px',
-    clipPath: `inset(${c[1] * 100}% ${(1 - c[0] - c[2]) * 100}% ${(1 - c[1] - c[3]) * 100}% ${c[0] * 100}%)` });
+  const v = $('live'), box = $('current');
+  if (!v.videoWidth || !v.videoHeight || !box.clientWidth) return;
+  const a = slideArea(v), W = box.clientWidth, H = box.clientHeight;
+  const sx = W / a.w, sy = H / a.h;
+  const pct = (x, total) => `${Math.max(0, (x / total) * 100)}%`;
+  Object.assign(v.style, {
+    inset: 'auto', right: 'auto', bottom: 'auto', objectFit: 'fill',
+    width: v.videoWidth * sx + 'px', height: v.videoHeight * sy + 'px', left: -a.x * sx + 'px', top: -a.y * sy + 'px',
+    clipPath: `inset(${pct(a.y, v.videoHeight)} ${pct(v.videoWidth - a.x - a.w, v.videoWidth)} ${pct(v.videoHeight - a.y - a.h, v.videoHeight)} ${pct(a.x, v.videoWidth)})`,
+  });
 }
 $('live').addEventListener('loadedmetadata', applyCrop);
 $('live').addEventListener('resize', applyCrop);
 new ResizeObserver(() => applyCrop()).observe($('current'));
+// The live slide as big as the presenter view allows, its buttons right under it.
+function fitSlide() {
+  const main = document.querySelector('.pv-main'), body = document.querySelector('.pv-body'), box = $('current');
+  if (!body.clientHeight) return;
+  const ar = parseFloat(box.style.getPropertyValue('--ar')) || 16 / 9;
+  // A small window stacks the next slide and the notes under it: the slide gets 60 % of the height.
+  const stacked = document.querySelector('.pv-side').offsetTop > main.offsetTop + 10;
+  const height = stacked ? body.clientHeight * 0.6 : main.clientHeight;
+  const room = height - document.querySelector('.pv-controls').offsetHeight - 12;
+  const w = Math.max(160, Math.min(main.clientWidth, room * ar));
+  box.style.width = w + 'px';
+}
+new ResizeObserver(fitSlide).observe(document.querySelector('.pv-body'));
 
 // The projector as it is now, as a picture (main.js holds it up while the show changes over).
 function liveFrame() {
   const v = $('live');
   if (!$('current').classList.contains('has-live') || !v.videoWidth || !v.videoHeight) return null;
-  const a = liveArea(v), c = document.createElement('canvas');
+  const a = slideArea(v), c = document.createElement('canvas');
   c.width = Math.round(a.w); c.height = Math.round(a.h);
   c.getContext('2d').drawImage(v, a.x, a.y, a.w, a.h, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.9);
@@ -634,6 +608,8 @@ function renderPresenter() {
   const d = activeDeck();
   if (!d || !isLive(d)) return;
   const n = show.slide || 0, count = d.slides.length;
+  $('current').style.setProperty('--ar', d.width / d.height);
+  fitSlide(); applyCrop();
   const slide = d.slides[n - 1];
   $('currentImg').src = n ? thumbUrl(d, n) : '';
   if (document.activeElement !== $('slideNo')) $('slideNo').value = n || '—';
@@ -670,33 +646,12 @@ function renderPresenter() {
   if (missing.length) api.thumbNeed(d.path, missing);
   $('notes').textContent = slide?.notes || '';
   $('notes').dataset.empty = t('noNotes');
-  renderStrip(d);
-  if (pvGridOpen) renderGrid($('pvGridBody'), d, { closeGrid: true, allOpen: true });
-}
-
-// The current section's slides under the live slide (the sections themselves are in their panel).
-let stripKey = '';
-function renderStrip(d) {
-  const sec = sectionOfSlide(d, show.slide || 1);
-  const key = `${d.path}|${sec.index}|${show.slide}|${d.ready}`;
-  if (key === stripKey) return;
-  stripKey = key;
-  const box = $('strip');
-  box.innerHTML = '';
-  for (let n = sec.first; n < sec.first + sec.count; n++) box.appendChild(slideCard(d, d.slides[n - 1], { strip: true }));
-  // The slide on screen in the middle of the strip, going forward or back (after layout, and
-  // the strip only: never the page around it).
-  requestAnimationFrame(() => {
-    const cur = box.querySelector('.card.current');
-    if (!cur) return;
-    const b = box.getBoundingClientRect(), c = cur.getBoundingClientRect();
-    box.scrollBy({ left: (c.left + c.width / 2) - (b.left + b.width / 2), behavior: 'instant' });
-  });
+  if (pvGridOpen) renderGrid($('pvGridBody'), d, { closeGrid: true });
 }
 
 function openPvGrid() {
   pvGridOpen = true;
-  $('pvGrid').hidden = false; renderGrid($('pvGridBody'), activeDeck(), { closeGrid: true, allOpen: true });
+  $('pvGrid').hidden = false; renderGrid($('pvGridBody'), activeDeck(), { closeGrid: true });
   $('pvGridBody').querySelector('.current-sec')?.scrollIntoView({ block: 'center' });
 }
 function closePvGrid() { pvGridOpen = false; $('pvGrid').hidden = true; }
@@ -705,20 +660,9 @@ function closePvGrid() { pvGridOpen = false; $('pvGrid').hidden = true; }
 $('current').addEventListener('click', e => {
   const d = activeDeck();
   if (!d || !isLive(d)) return;
+  // The box has the slide's shape and shows just the slide (the live picture, or its image).
   const box = $('current').getBoundingClientRect();
-  // The slide sits letterboxed (object-fit: contain) inside the box: the show window has the screen's shape.
-  // The slide's own shape when the live picture isn't there (the slide image is shown then).
-  const v = $('live');
-  const hasLive = $('current').classList.contains('has-live') && v.videoWidth && v.videoHeight;
-  const slide = d.width / d.height;
-  const area = hasLive ? liveArea(v) : null;
-  const ratio = hasLive ? area.w / area.h : slide;
-  let w = box.width, h = box.width / ratio;
-  if (h > box.height) { h = box.height; w = h * ratio; }
-  const x0 = box.left + (box.width - w) / 2, y0 = box.top + (box.height - h) / 2;
-  let sx = (e.clientX - x0) / w, sy = (e.clientY - y0) / h;
-  // In the live picture, the slide sits letterboxed inside the screen's shape.
-  if (ratio > slide) { const k = slide / ratio; sx = (sx - (1 - k) / 2) / k; } else if (ratio < slide) { const k = ratio / slide; sy = (sy - (1 - k) / 2) / k; }
+  const sx = (e.clientX - box.left) / box.width, sy = (e.clientY - box.top) / box.height;
   if (sx < 0 || sx > 1 || sy < 0 || sy > 1) return;
   api.showClick(sx, sy);
 });
@@ -792,7 +736,7 @@ function onShow(s) {
   if (s.running) setLive(s.sourceId);
   else setLive(null);
   if (moved || was.running !== s.running || !same(was.path, s.path)) render();
-  else { renderPresenter(); renderOnAir(); renderSections(); }
+  else { renderPresenter(); renderOnAir(); }
   window.pushRemote?.();
 }
 
@@ -806,8 +750,7 @@ function render() {
   renderOnAir();
   renderLibrary();
   if (d && !live) renderDeck();
-  if (live) { stripKey = ''; renderPresenter(); }
-  renderSections();
+  if (live) renderPresenter();
   window.pushRemote?.();
 }
 
@@ -866,7 +809,6 @@ addEventListener('keydown', e => {
   const live = isLive(d);
   const k = e.key;
   if (e.ctrlKey && (k === 'o' || k === 'O')) { e.preventDefault(); $('openBtn').click(); return; }
-  if (e.ctrlKey && e.shiftKey && (k === 'b' || k === 'B')) { e.preventDefault(); toggleSections(); return; }
   if (e.ctrlKey && (k === 'b' || k === 'B')) { e.preventDefault(); toggleSidebar(); return; }
   // Ctrl+Tab: look at the next presentation of the program (the screen doesn't change).
   if (e.ctrlKey && k === 'Tab' && library.program.length) {
@@ -881,12 +823,7 @@ addEventListener('keydown', e => {
   if (!show.running) {
     if (!d) return;
     const n = d.slides.length;
-    // The selected slide's section opens, so the selection is never hidden in a closed one.
-    const move = to => {
-      selected = Math.max(1, Math.min(n, to));
-      expandedSecs.add(d.path.toLowerCase() + '|' + sectionOfSlide(d, selected).index);
-      renderDeck(); $('grid').querySelector('.card.selected')?.scrollIntoView({ block: 'nearest' });
-    };
+    const move = to => pick(Math.max(1, Math.min(n, to)));
     if (k === 'ArrowRight' || k === 'ArrowDown') { e.preventDefault(); move(selected + 1); }
     else if (k === 'ArrowLeft' || k === 'ArrowUp') { e.preventDefault(); move(selected - 1); }
     else if (k === 'Home') move(1);
@@ -916,48 +853,33 @@ function showKeys() {
     ${row(['→', 'Space', 'PgDn'], t('kNext'))}${row(['←', 'PgUp'], t('kPrev'))}
     ${row(['5', 'Enter'], t('kGoTo'))}${row(['Home', 'End'], t('kFirstLast'))}
     ${row(['G'], t('kGrid'))}${row(['B'], t('kBlack'))}${row(['W'], t('kWhite'))}${row(['Esc', 'Esc'], t('kEnd'))}
-    ${row(['Ctrl', 'O'], t('kOpen'))}${row(['Ctrl', 'Tab'], t('kTabs'))}${row(['Ctrl', 'B'], t('kSidebar'))}${row(['Ctrl', 'Shift', 'B'], t('kSections'))}
+    ${row(['Ctrl', 'O'], t('kOpen'))}${row(['Ctrl', 'Tab'], t('kTabs'))}${row(['Ctrl', 'B'], t('kSidebar'))}
   </div><div class="actions"><button class="primary" id="mClose">${esc(t('ok'))}</button></div>`, c => { c.querySelector('#mClose').onclick = closeModal; });
 }
-$('keysBtn').onclick = showKeys;
 
-// ---------- the two side panels: show/hide, resize ----------
-// The program and library on the start side, the sections on the end side (they swap in Arabic).
-// A small window: a panel that would squeeze the middle under MIDDLE_MIN floats over it instead,
-// closed until its button opens it (the sections first, then the library too).
+// ---------- the side panel: show/hide, resize ----------
+// A small window: the panel floats over the middle instead of squeezing it under MIDDLE_MIN,
+// closed until its button opens it.
 const MIDDLE_MIN = 560;
-const floatOpen = { side: false, sec: false };
-let floats = { side: false, sec: false };
+let sideFloats = false, sideFloatOpen = false;
 function setPanels() {
-  const sideW = settings.sidebarWidth || 300, secW = settings.sectionsWidth || 280;
-  const sideOn = !settings.sidebarHidden, secOn = !settings.sectionsHidden;
-  const sideFloat = sideOn && innerWidth - sideW < MIDDLE_MIN;
-  floats = { side: sideFloat, sec: secOn && innerWidth - (sideOn && !sideFloat ? sideW : 0) - secW < MIDDLE_MIN };
-  if (!floats.side) floatOpen.side = false;
-  if (!floats.sec) floatOpen.sec = false;
+  const sideOn = !settings.sidebarHidden;
+  sideFloats = sideOn && innerWidth - (settings.sidebarWidth || 300) < MIDDLE_MIN;
+  if (!sideFloats) sideFloatOpen = false;
   const b = document.body.classList;
-  b.toggle('side-hidden', !sideOn || floats.side);
-  b.toggle('sec-hidden', !secOn || floats.sec);
-  b.toggle('side-float', floats.side && floatOpen.side);
-  b.toggle('sec-float', floats.sec && floatOpen.sec);
-  $('sidebarBtn').classList.toggle('on', sideOn && (!floats.side || floatOpen.side));
-  $('sectionsBtn').classList.toggle('on', secOn && (!floats.sec || floatOpen.sec));
+  b.toggle('side-hidden', !sideOn || sideFloats);
+  b.toggle('side-float', sideFloats && sideFloatOpen);
+  $('sidebarBtn').classList.toggle('on', sideOn && (!sideFloats || sideFloatOpen));
 }
 function toggleSidebar() {
-  if (floats.side) { floatOpen.side = !floatOpen.side; floatOpen.sec = false; setPanels(); return; }
+  if (sideFloats) { sideFloatOpen = !sideFloatOpen; setPanels(); return; }
   settings.sidebarHidden = !settings.sidebarHidden; api.setSetting('sidebarHidden', settings.sidebarHidden); setPanels();
-  if (!settings.sidebarHidden && floats.side) { floatOpen.side = true; setPanels(); } // shown again, but it has to float
-}
-function toggleSections() {
-  if (floats.sec) { floatOpen.sec = !floatOpen.sec; floatOpen.side = false; setPanels(); return; }
-  settings.sectionsHidden = !settings.sectionsHidden; api.setSetting('sectionsHidden', settings.sectionsHidden); setPanels();
-  if (!settings.sectionsHidden && floats.sec) { floatOpen.sec = true; setPanels(); }
+  if (!settings.sidebarHidden && sideFloats) { sideFloatOpen = true; setPanels(); } // shown again, but it has to float
 }
 addEventListener('resize', setPanels);
-// A click in the middle closes a floating panel (like a menu).
-$('main').addEventListener('mousedown', () => { if (floatOpen.side || floatOpen.sec) { floatOpen.side = floatOpen.sec = false; setPanels(); } });
+// A click in the middle closes the floating panel (like a menu).
+$('main').addEventListener('mousedown', () => { if (sideFloatOpen) { sideFloatOpen = false; setPanels(); } });
 $('sidebarBtn').onclick = toggleSidebar;
-$('sectionsBtn').onclick = toggleSections;
 function resizer(gripId, panelId, setting, cssVar, def, endSide) {
   const grip = $(gripId);
   let startX = 0, startW = 0;
@@ -975,7 +897,6 @@ function resizer(gripId, panelId, setting, cssVar, def, endSide) {
   grip.addEventListener('dblclick', () => { setW(def); api.setSetting(setting, def); });
 }
 resizer('sideGrip', 'side', 'sidebarWidth', '--side-w', 300, false);
-resizer('secGrip', 'secSide', 'sectionsWidth', '--sec-w', 280, true);
 
 // ---------- open, drop ----------
 $('openBtn').onclick = async () => { const files = await api.pickDecks(t('open')); if (files.length) openFiles(files); };
@@ -1002,8 +923,9 @@ function settingsModal() {
   modal(`<h3>${esc(t('settings'))}</h3>
     <div class="row"><span>${esc(t('language'))}</span>${seg('lang', [['en', 'English'], ['ar', 'العربية']], LANG)}</div>
     <div class="row"><span>${esc(t('theme'))}</span>${seg('theme', [['system', t('themeSystem')], ['light', t('themeLight')], ['dark', t('themeDark')]], settings.theme || 'system')}</div>
-    <div class="actions"><button class="primary" id="mClose">${esc(t('ok'))}</button></div>`, c => {
+    <div class="actions"><button class="ghost" id="mKeys">${esc(t('shortcuts'))}</button><span class="grow"></span><button class="primary" id="mClose">${esc(t('ok'))}</button></div>`, c => {
     c.querySelector('#mClose').onclick = closeModal;
+    c.querySelector('#mKeys').onclick = showKeys;
     c.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
       const name = b.parentElement.dataset.name, v = b.dataset.v;
       b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
@@ -1058,7 +980,6 @@ api.onDeckUpdated(d => {
   if (!d?.path) return;
   const i = open.findIndex(x => same(x.path, d.path));
   if (i >= 0) open[i] = d; else open.push(d);
-  stripKey = '';
   toast(t('deckUpdated', { name: d.name }));
   api.loadLibrary().then(lib => { const program = library.program; library = lib; library.program = program; render(); window.pushRemote?.(); });
 });
@@ -1069,7 +990,7 @@ api.onThumbs(({ path: p, ready, extra }) => {
   d.ready = ready;
   if (Array.isArray(extra)) d.extra = extra;
   if (ready >= 1) rememberThumb(d);
-  if (same(p, active)) { if (isLive(d)) { stripKey = ''; renderPresenter(); } else renderDeck(); renderSections(); }
+  if (same(p, active)) { if (isLive(d)) { renderPresenter(); if (pvGridOpen) renderGrid($('pvGridBody'), d, { closeGrid: true }); } else renderDeck(); }
   if (ready === 1 || ready === d.slides.length) { renderLibrary(); }
   window.pushRemote?.();
 });
@@ -1083,7 +1004,6 @@ addEventListener('DOMContentLoaded', async () => {
   applyLang(settings.lang || 'en');
   setPanels();
   if (settings.sidebarWidth) document.documentElement.style.setProperty('--side-w', settings.sidebarWidth + 'px');
-  if (settings.sectionsWidth) document.documentElement.style.setProperty('--sec-w', settings.sectionsWidth + 'px');
   document.documentElement.style.setProperty('--notes-size', (settings.notesSize || 18) + 'px');
   $('gridSize').value = settings.thumbSize || 220;
   document.documentElement.style.setProperty('--thumb', $('gridSize').value + 'px');

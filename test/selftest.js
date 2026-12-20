@@ -39,23 +39,17 @@ module.exports = async function selftest(win, { app, ppt }) {
       return [nextSlideOf(d, 1), nextSlideOf(d, 2), nextSlideOf(d, 3), nextSlideOf(d, 5)]; })()`), [4, 3, 4, 0]);
     log('deck view ok');
     if (process.env.MP_NARROW) {
-      // Too small for both panels: the sections float over the middle, opened by their button.
-      assert.ok(await js('document.body.classList.contains("sec-hidden") && !document.body.classList.contains("sec-float")'));
-      await js('document.getElementById("sectionsBtn").click()');
-      assert.ok(await js('document.body.classList.contains("sec-float") && getComputedStyle(document.getElementById("secSide")).position === "fixed"'));
-      await shot('1b-sections-floating');
-      await js('document.getElementById("main").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))');
-      assert.ok(await js('!document.body.classList.contains("sec-float")'));
-      log('floating sections ok');
+      // 960 px: the side panel still fits beside the middle (only under 560 px of middle it floats).
+      assert.ok(await js('!document.body.classList.contains("side-hidden") && !document.body.classList.contains("side-float")'));
+      log('narrow window: side panel fits');
     }
 
-    // Sections start closed: open one, and it's open in the sections panel too; then close it.
-    assert.strictEqual(await js('document.querySelectorAll("#secList .srow").length'), 3);
-    await js('document.querySelectorAll("#grid .sec-head")[1].click()');
-    assert.ok(!(await js('document.querySelectorAll("#grid .sec")[1].classList.contains("collapsed")')));
-    assert.ok(await js('document.querySelectorAll("#secList .srow")[1].classList.contains("open")'));
-    await shot('2-section-open');
-    await js('document.querySelectorAll("#grid .sec-head")[1].click()');
+    // The sections' names on top: a click picks that section's first slide.
+    assert.deepStrictEqual(await js('[...document.querySelectorAll("#grid .sec-jump .chip")].map(c => c.textContent)'), ['Opening', 'Sermon', 'Hymns']);
+    await js('document.querySelectorAll("#grid .sec-jump .chip")[1].click()');
+    assert.strictEqual(await js('selected'), 4);
+    await shot('2-section-jump');
+    await js('pick(1)');
 
     // The show, on slide 2.
     await js('startShow(2)');
@@ -97,16 +91,17 @@ module.exports = async function selftest(win, { app, ppt }) {
     await js('openPvGrid()');
     await wait(300);
     await shot('5-all-slides');
-    assert.strictEqual(await js('document.querySelectorAll("#pvGridBody .sec.collapsed").length'), 0); // every section open
+    assert.ok(await js('document.querySelector("#pvGridBody .sec-jump .chip.live")?.textContent === "Opening"')); // the live section marked
     await js('document.querySelector("#pvGridBody .card[data-n=\'2\']").click()');
     await until('show.slide === 2');
     assert.ok(await js('document.getElementById("pvGrid").hidden'));
     log('grid jump ok');
 
     // Click-through: the "Last slide" button on slide 2 (left part, near the bottom).
-    await js(`(() => { const b = document.getElementById('current').getBoundingClientRect(); const v = document.getElementById('live');
-      const r = v.videoWidth ? v.videoWidth / v.videoHeight : 16/9; let w = b.width, h = w / r; if (h > b.height) { h = b.height; w = h * r; }
-      const x = b.left + (b.width - w) / 2 + w * 0.22, y = b.top + (b.height - h) / 2 + h * 0.78;
+    // The box has the slide's shape (no black bands): its spot is the slide's spot.
+    assert.ok(await js(`(() => { const b = document.getElementById('current').getBoundingClientRect(); const d = activeDeck(); return Math.abs(b.width / b.height - d.width / d.height) < 0.02; })()`));
+    await js(`(() => { const b = document.getElementById('current').getBoundingClientRect();
+      const x = b.left + b.width * 0.22, y = b.top + b.height * 0.78;
       document.getElementById('current').dispatchEvent(new MouseEvent('click', { clientX: x, clientY: y, bubbles: true })); })()`);
     await until('show.slide === 7', 6000);
     // A link to another slide: the "Go to 5" button on slide 2 (right part, near the bottom).
