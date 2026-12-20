@@ -23,7 +23,6 @@ module.exports = async function selftest(win, { app, ppt }) {
 
   try {
     await until('document.readyState === "complete" && typeof openDeck === "function"');
-    if (process.env.MP_LANG) await js(`applyLang(${JSON.stringify(process.env.MP_LANG)}); render()`);
     // MP_NARROW=1: a small window (the side panels float over the middle).
     if (process.env.MP_NARROW) { win.unmaximize(); win.setSize(960, 1000); await wait(400); }
     await js(`openFiles([${JSON.stringify(deck)}])`);

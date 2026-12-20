@@ -160,7 +160,6 @@ $commands = @{
     if ($a.back) { [Win]::Activate([IntPtr][int64]$a.back) | Out-Null }
     @{ x = $x; y = $y; under = $under; activated = $activated }
   }
-  focus = { param($a) [Win]::Activate([IntPtr][int64]$a.hwnd) }
 }
 
 [Console]::Out.Flush()

@@ -601,6 +601,11 @@ function createControl() {
     if (d.reason !== 'clean-exit') setTimeout(() => { if (controlWin && !controlWin.isDestroyed()) controlWin.reload(); }, 500);
   });
   controlWin.on('unresponsive', () => log('page not responding'));
+  // Seen or not (the page can't tell by itself here: background throttling is off): the live
+  // picture is only captured while someone looks at it.
+  const seen = () => controlWin?.webContents.send('window-seen', !!controlWin && controlWin.isVisible() && !controlWin.isMinimized());
+  for (const ev of ['show', 'hide', 'minimize', 'restore', 'focus', 'maximize']) controlWin.on(ev, () => setTimeout(seen, 50));
+  controlWin.webContents.on('did-finish-load', () => setTimeout(seen, 300));
 }
 
 // ---------- IPC ----------

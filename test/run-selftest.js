@@ -1,5 +1,4 @@
 // npm test: runs the app against test/test.pptx in a throwaway profile (see test/selftest.js).
-// MP_LANG=ar checks Arabic.
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');

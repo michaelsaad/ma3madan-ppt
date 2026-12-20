@@ -85,7 +85,6 @@ const host = new Helper('PowerPoint', 'cscript.exe', ['//nologo', '//E:jscript',
 const win = new Helper('Window helper', 'powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'win.ps1')]);
 
 module.exports = {
-  ping: () => host.call('ping'),
   quit: closeApp => host.call('quit', closeApp),
   open: file => host.call('open', file),
   thumbs: (file, dir, w, h, from, to) => host.call('thumbs', file, dir, w, h, from, to),
@@ -100,8 +99,6 @@ module.exports = {
   prev: () => host.call('prev'),
   screen: (s, exact) => host.call('screen', s, !!exact),
   resume: () => host.call('resume'),
-  pointer: t => host.call('pointer', t),
-  erase: () => host.call('erase'),
   hit: (sx, sy) => host.call('hit', sx, sy),
   jump: kind => host.call('jump', kind),
   namedShow: (name, from, at) => host.call('namedShow', name, from, at),
@@ -110,6 +107,5 @@ module.exports = {
   monitor: at => win.call('monitor', at),
   warm: () => win.call('ping'),
   click: (fx, fy, back) => win.call('click', { fx, fy, back }),
-  focus: hwnd => win.call('focus', { hwnd }),
   dispose() { host.kill(); win.kill(); },
 };

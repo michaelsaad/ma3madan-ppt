@@ -106,7 +106,6 @@ function ask(title, value, okText) {
 // ---------- library (side panel) ----------
 const saveLibrary = () => { api.saveLibrary(library); window.pushRemote?.(); };
 const recentOf = p => library.recents.find(r => same(r.path, p));
-const listsHolding = p => library.lists.filter(l => l.items.some(x => same(x, p)));
 const collapsedGroups = new Set(JSON.parse(localStorage.getItem('collapsedGroups') || '[]'));
 
 function itemThumb(p) {
@@ -567,6 +566,15 @@ function liveFrame() {
   return c.toDataURL('image/jpeg', 0.9);
 }
 
+// The live picture is captured only when someone looks at it: this window, or a phone (its
+// projector pictures come from it). Hidden in the tray with no phone: no capture at all.
+let windowSeen = true;
+function refreshLive() {
+  const phones = typeof link !== 'undefined' ? (link.phones?.length || 0) + (link.wifiPages || 0) : 0;
+  setLive(show.running && (windowSeen || phones) ? show.sourceId : null);
+}
+api.onWindowSeen(v => { windowSeen = v; refreshLive(); });
+
 async function setLive(sourceId) {
   applyCrop();
   if (sourceId === liveSource) return;
@@ -588,6 +596,8 @@ async function setLive(sourceId) {
     s.getVideoTracks()[0].onended = () => { if (liveSource === sourceId) { liveSource = null; $('current').classList.remove('has-live'); } };
   } catch (e) {
     console.warn('live view', e);
+    // Not ready yet (the show window just opened, or it's minimized): try again on the next change.
+    if (liveSource === sourceId) liveSource = null;
   }
 }
 
@@ -676,9 +686,12 @@ function timerText() {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
   return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + `:${String(sec).padStart(2, '0')}`;
 }
+// Written only when it changes (a weak computer redraws less).
+const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 setInterval(() => {
-  $('elapsed').textContent = timerText();
-  $('clock').textContent = new Date().toLocaleTimeString(LANG === 'ar' ? 'ar-EG' : [], { hour: 'numeric', minute: '2-digit' });
+  if (!windowSeen) return;
+  setText($('elapsed'), timerText());
+  setText($('clock'), new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
 }, 500);
 // The timer survives closing the app during a show (kept here until the show ends).
 const saveTimer = () => { try { localStorage.setItem('showTimer', JSON.stringify(timerStart ? { timerStart, timerPaused, timerPausedAt } : null)); } catch {} };
@@ -733,8 +746,7 @@ function onShow(s) {
       });
     }
   }
-  if (s.running) setLive(s.sourceId);
-  else setLive(null);
+  refreshLive();
   if (moved || was.running !== s.running || !same(was.path, s.path)) render();
   else { renderPresenter(); renderOnAir(); }
   window.pushRemote?.();
@@ -888,7 +900,7 @@ function resizer(gripId, panelId, setting, cssVar, def, endSide) {
     startX = e.clientX; startW = $(panelId).getBoundingClientRect().width;
     grip.setPointerCapture(e.pointerId);
     // Dragging away from the panel's own side makes it wider.
-    const sign = (document.documentElement.dir === 'rtl') !== endSide ? -1 : 1;
+    const sign = endSide ? -1 : 1;
     const move = ev => setW(startW + sign * (ev.clientX - startX));
     const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); api.setSetting(setting, settings[setting]); setPanels(); };
     grip.addEventListener('pointermove', move);
@@ -921,7 +933,6 @@ addEventListener('drop', e => {
 function settingsModal() {
   const seg = (name, options, value) => `<div class="seg" data-name="${name}">${options.map(([v, label]) => `<button data-v="${v}" class="${v === value ? 'on' : ''}">${esc(label)}</button>`).join('')}</div>`;
   modal(`<h3>${esc(t('settings'))}</h3>
-    <div class="row"><span>${esc(t('language'))}</span>${seg('lang', [['en', 'English'], ['ar', 'العربية']], LANG)}</div>
     <div class="row"><span>${esc(t('theme'))}</span>${seg('theme', [['system', t('themeSystem')], ['light', t('themeLight')], ['dark', t('themeDark')]], settings.theme || 'system')}</div>
     <div class="actions"><button class="ghost" id="mKeys">${esc(t('shortcuts'))}</button><span class="grow"></span><button class="primary" id="mClose">${esc(t('ok'))}</button></div>`, c => {
     c.querySelector('#mClose').onclick = closeModal;
@@ -930,7 +941,6 @@ function settingsModal() {
       const name = b.parentElement.dataset.name, v = b.dataset.v;
       b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
       settings[name] = v; api.setSetting(name, v);
-      if (name === 'lang') { applyLang(v); render(); settingsModal(); }
     });
   });
 }
@@ -1001,7 +1011,7 @@ api.onOpenFiles(openFiles);
 // Start once every script on the page has loaded (remote.js comes after this file).
 addEventListener('DOMContentLoaded', async () => {
   settings = await api.getSettings();
-  applyLang(settings.lang || 'en');
+  applyLang();
   setPanels();
   if (settings.sidebarWidth) document.documentElement.style.setProperty('--side-w', settings.sidebarWidth + 'px');
   document.documentElement.style.setProperty('--notes-size', (settings.notesSize || 18) + 'px');

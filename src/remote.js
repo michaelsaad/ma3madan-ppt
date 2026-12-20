@@ -187,6 +187,7 @@ function pushRemote() {
 // internet, slower: then the pictures are smaller and fewer (once the projector settles, or every
 // 2 s while it keeps moving), so a tap never waits behind them.
 function scheduleLiveShots() {
+  refreshLive(); // a phone came or went: the live picture may be needed now, or not anymore
   const phones = (link.phones?.length || 0) + (link.wifiPages || 0);
   if (!show.running || !phones) { clearInterval(shotLoop); shotLoop = null; shotKey = ''; return; }
   // A new step: the next picture goes out at once.
@@ -260,7 +261,7 @@ function remoteState() {
     slides: Array.from({ length: show.count || 1 }, () => ({ t: '', h: 0 })),
   } : null;
   return {
-    app: 'ppt', lang: LANG,
+    app: 'ppt', lang: 'en',
     open: open.map(x => ({ path: x.path, name: baseName(x.name), count: x.slides.length })),
     active: loading ? loading.path : d?.path || null,
     deck: loading || (d ? phoneDeck(d) : null),

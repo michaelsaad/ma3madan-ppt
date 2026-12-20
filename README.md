@@ -30,26 +30,27 @@ Running slides for a meeting, a church service or a class usually means juggling
 
 ## Features
 
-- **Presenter view.** The slide on the projector, live (animations and videos included), the next slide or the next animation step, your notes in a size you can read, a timer and the clock. Type a slide number and press `Enter` to jump there.
+- **Presenter view.** The slide on the projector, live and in its own shape (animations and videos included), the next slide or the next animation step, your notes in a size you can read, a timer and the clock. Type a slide number and press `Enter` to jump there.
 - **Click on the slide.** Click the live slide on your laptop, or tap it on your phone, and it's like clicking on the projector: links, "go to slide" buttons and action buttons all work.
-- **Sections.** PowerPoint's sections show as chips under the live slide, with that section's slides beside them. One click jumps to a section.
-- **All slides** (`G`): a big grid of every slide, grouped by section. Open and close sections, make the slides bigger or smaller, and click any slide to go there.
-- **Before the show:** the same grid with each section's slides, a **Start here** on every section, and **From this slide**.
+- **Sections in one place.** Every slide under its section's name, with the sections' names on top: one click goes to a section.
+- **All slides** (`G`): that grid while presenting; click any slide or section to go there.
+- **Before the show:** the same grid, a **Start here** on every section, and **From this slide**.
 - **Black and white screens** (`B`, `W`) for the moments the projector should show nothing.
 - **Your presentations, in one place.**
   - **Recent:** every presentation you opened, with a picture of its first slide.
   - **Lists:** make one for each meeting ("Sunday service"), add presentations from their **⋯** menu or by dragging them onto the list, open them all at once.
   - **Search** across all of them.
-  - Several presentations open at the same time, as tabs at the top: switch with a click or `Ctrl + Tab`.
+  - **Program:** tonight's presentations in order (drag to reorder); look at the next one with `Ctrl + Tab` while another is on the screen.
   - It remembers the slide you stopped at in each one.
 - **Phone remote.** Turn it on and scan the QR code once: the [Ma3madan Remote](https://ma3madan-remote.pages.dev) app opens on the phone (add it to the home screen) and connects by itself from then on, in about a second. Or pick this computer from **Computers on this Wi-Fi** in the app and approve it here. On the phone: the live slide (tap it to click on it), next and back, black, white, end, your notes, the timer, every section with its slides, and your presentations, recents and lists to open or start.
   - **One connection with Ma3madan Play.** When both apps are open, the phone has one connection to the computer and a tab for each: one QR code, one approval.
   - **Trusted phones.** Each phone gets a key of its own. See them in the remote's window and **Forget** any one of them, or all.
   - **Works on more networks.** Directly over the Wi-Fi when it can; through an encrypted relay when the Wi-Fi keeps devices apart (guest and church networks often do) or the phone is on mobile data.
   - **No internet at all?** Scan the code under **No internet here?**: the same remote, served by this computer on the local network.
-- **Edit while you present.** Presentations open read-only in the background, so the file stays untouched and you can still open it in PowerPoint to fix a typo (**⋯** → **Edit in PowerPoint**).
+- **Edit while you present.** Presentations open read-only in the background, so the file stays untouched and you can still open it in PowerPoint to fix a typo (**⋯** → **Edit in PowerPoint**). Save it, and the app reads it again by itself, in the same place.
+- **Never lost.** If the app closes or crashes during a show, the show goes on in PowerPoint; open the app again and it picks the show up at the same slide. Going from one presentation to another keeps the last slide on the screen, so the audience never sees the desktop.
 - **Choose the screen** for the show (**This screen / Screen 2 ▾**), or let the app pick the projector by itself. The show fills that screen exactly, whatever its resolution or scaling (125 %, 150 %…), with no taskbar over it, also through HDMI splitters that feed several screens.
-- **English and Arabic** interface (Arabic is right-to-left), **light and dark** themes that follow Windows, and every shortcut one `?` away.
+- **Light and dark** themes that follow Windows, and every shortcut one `?` away (also in Settings).
 - **Always ready, in the tray.** The window's ✕ keeps the app running next to the clock, so the phone remote stays connected; click the icon to open it, right-click it to quit. It also starts with Windows, hidden there (turn that off in Task Manager → Startup apps).
 - **Opens presentations from Explorer** (`.pptx`, `.ppt`, `.ppsx`, `.pps`, `.pptm`, `.ppsm`).
 
@@ -102,7 +103,7 @@ If a screen is plugged in or changes resolution during the show, the show fills 
 | `B` / `W` | Black / white screen |
 | `Esc` | End the show |
 | `Ctrl + O` | Open a presentation |
-| `Ctrl + Tab` | Next open presentation |
+| `Ctrl + Tab` | Look at the next presentation of the program |
 | `Ctrl + B` | Side panel |
 | `?` | All shortcuts |
 

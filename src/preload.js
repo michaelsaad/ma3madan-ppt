@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('api', {
   onShowState: fn => on('show-state', fn),
   onDeckOpened: fn => on('deck-opened', fn),
   onDeckUpdated: fn => on('deck-updated', fn),
+  onWindowSeen: fn => on('window-seen', fn),
   onNotice: fn => on('notice', fn),
 
   // phone remote

@@ -286,8 +286,6 @@ function prev() { view().Previous(); return state(); }
 function screen(s, exact) { var v = view(); v.State = exact ? s : (v.State == s) ? 1 : s; return state(); }
 // Paused (2) happens when the show loses the focus on some setups: carry on.
 function resume() { var v = view(); if (v.State == 2) v.State = 1; return state(); }
-function pointer(t) { view().PointerType = t; return state(); } // 1 arrow, 2 pen, 5 eraser… (ppSlideShowPointerType)
-function erase() { view().EraseDrawing(); return true; }
 
 // ---------- clicking on the slide ----------
 // sx, sy: a spot on the current slide (0..1). If it's on a shape (or a piece of text) with a click
@@ -404,10 +402,9 @@ function quit(closeApp) {
 
 var commands = {
   quit: quit,
-  ping: function () { return String(app().Version); },
   open: open, thumbs: thumbs, pptxCopy: pptxCopy, exportOne: exportOne, close: close,
   hit: hit, jump: jump, namedShow: namedShow, start: start, end: end, state: state, go: go, next: next, prev: prev,
-  screen: screen, resume: resume, pointer: pointer, erase: erase
+  screen: screen, resume: resume
 };
 
 while (!WScript.StdIn.AtEndOfStream) {

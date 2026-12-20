@@ -7,7 +7,7 @@ const f = path.join(__dirname, 'test.pptx');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
-  console.log('PowerPoint', await b.ping());
+  console.log('PowerPoint state', JSON.stringify(await b.state()));
   const d = await b.open(f);
   assert.deepStrictEqual(d.sections.map(s => s.name), ['Opening', 'Sermon', 'Hymns']);
   assert.strictEqual(d.slides.length, 7);
