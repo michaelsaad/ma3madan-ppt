@@ -662,7 +662,6 @@ ipcMain.handle('qr-svg', (_e, text) => {
   q.make();
   return q.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
 });
-ipcMain.handle('host-name', () => require('os').hostname());
 // A phone asks to connect: the taskbar button blinks until the window is looked at.
 ipcMain.on('flash-window', () => { if (controlWin && !controlWin.isFocused()) controlWin.flashFrame(true); });
 // The slide on screen and the next one are needed now: made out of turn when the pictures haven't

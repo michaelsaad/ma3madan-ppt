@@ -43,7 +43,6 @@ contextBridge.exposeInMainWorld('api', {
 
   // phone remote
   qrSvg: text => ipcRenderer.invoke('qr-svg', text),
-  hostName: () => ipcRenderer.invoke('host-name'),
   thumbData: (p, n, w) => ipcRenderer.invoke('thumb-data', p, n, w),
   thumbNeed: (p, list) => ipcRenderer.invoke('thumb-need', p, list),
   flashWindow: () => ipcRenderer.send('flash-window'),
