@@ -83,7 +83,7 @@ function rels(read, file) {
 }
 
 // ---------- the slides ----------
-function readLinks(file) {
+function readLinks(file, docDir) {
   const read = unzip(fs.readFileSync(file));
   const pres = parseXml(read('ppt/presentation.xml') || '');
   const presRels = rels(read, 'ppt/presentation.xml');
@@ -94,7 +94,6 @@ function readLinks(file) {
   order.forEach((t, i) => { indexOf[t] = i + 1; });
   const shows = {};
   for (const e of walk(pres)) if (local(e.name) === 'custShow') shows[e.attrs.id] = e.attrs.name;
-  const docDir = path.dirname(file);
 
   const slides = order.map(slideFile => {
     const xml = read(slideFile);
@@ -167,7 +166,12 @@ function action(el, r, indexOf, shows, docDir) {
   let p = t.replace(/^file:\/\/\/?/i, '');
   try { p = decodeURIComponent(p); } catch {}
   p = p.replace(/[#?].*$/, '');
-  if (!/^([a-z]:[\\/]|\\\\)/i.test(p)) p = path.resolve(docDir, p);
+  // Relative to the presentation. For a .ppt's copy, PowerPoint may have rewritten the link
+  // relative to the copy, or not: the first folder where the file is wins.
+  if (!/^([a-z]:[\\/]|\\\\)/i.test(p)) {
+    const dirs = [].concat(docDir);
+    p = dirs.map(d => path.resolve(d, p)).find(f => fs.existsSync(f)) || path.resolve(dirs[dirs.length - 1], p);
+  }
   return /\.(pptx|ppt|ppsx|pps|pptm|ppsm)$/i.test(p) ? { file: path.normalize(p) } : { open: path.normalize(p) };
 }
 
@@ -242,12 +246,17 @@ function describe(file) {
 
 // Cached per file version.
 const cache = new Map();
+// An old .ppt can't be read here: PowerPoint saves a .pptx copy of it (main.js), read instead.
+const copies = new Map(); // .ppt path (lower case) → its .pptx copy
+function setCopy(file, copy) { copies.set(String(file).toLowerCase(), copy); }
 function links(file) {
-  if (!/\.(pptx|ppsx|pptm|ppsm)$/i.test(file)) return null;
+  const src = copies.get(String(file).toLowerCase()) || file;
+  if (!/\.(pptx|ppsx|pptm|ppsm)$/i.test(src)) return null;
   try {
-    const st = fs.statSync(file);
-    const key = `${file.toLowerCase()}|${st.size}|${st.mtimeMs}`;
-    if (!cache.has(key)) cache.set(key, readLinks(file));
+    const st = fs.statSync(src);
+    const key = `${src.toLowerCase()}|${st.size}|${st.mtimeMs}`;
+    // Relative links are relative to the real file's folder, not the copy's.
+    if (!cache.has(key)) cache.set(key, readLinks(src, src === file ? path.dirname(file) : [path.dirname(src), path.dirname(file)]));
     return cache.get(key);
   } catch (e) {
     console.warn('links', e.message);
@@ -265,4 +274,4 @@ function hit(file, n, sx, sy) {
   return null;
 }
 
-module.exports = { links, hit, describe };
+module.exports = { links, hit, describe, setCopy };

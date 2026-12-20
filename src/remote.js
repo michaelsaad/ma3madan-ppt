@@ -209,9 +209,10 @@ function watchProjector() {
 }
 // The slide's part of the live view (the show window has the screen's shape, the slide sits inside).
 function slideRect(v, d) {
-  const vr = v.videoWidth / v.videoHeight, sr = d.width / d.height;
-  let sw = v.videoWidth, sh = v.videoHeight, sx = 0, sy = 0;
-  if (vr > sr) { sw = sh * sr; sx = (v.videoWidth - sw) / 2; } else if (vr < sr) { sh = sw / sr; sy = (v.videoHeight - sh) / 2; }
+  const a = liveArea(v); // without PowerPoint's own bars when the show is in a window
+  const vr = a.w / a.h, sr = d.width / d.height;
+  let sw = a.w, sh = a.h, sx = a.x, sy = a.y;
+  if (vr > sr) { sw = sh * sr; sx = a.x + (a.w - sw) / 2; } else if (vr < sr) { sh = sw / sr; sy = a.y + (a.h - sh) / 2; }
   return { sx, sy, sw, sh, sr };
 }
 const liveReady = () => { const v = $('live'); return $('current').classList.contains('has-live') && v.videoWidth && v.videoHeight ? v : null; };

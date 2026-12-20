@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('api', {
   showState: () => ipcRenderer.invoke('show-state'),
   onShowState: fn => on('show-state', fn),
   onDeckOpened: fn => on('deck-opened', fn),
+  onDeckUpdated: fn => on('deck-updated', fn),
   onNotice: fn => on('notice', fn),
 
   // phone remote

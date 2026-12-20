@@ -37,6 +37,25 @@ if (!app.requestSingleInstanceLock()) app.quit();
 let controlWin = null;
 let tray = null;
 
+// ---------- a log, and never going down for one mistake ----------
+// What went wrong is written to logs\main.log (Help > the app's folder), so a crash on another
+// computer can be looked at afterwards. An error inside the app is logged, not fatal: the show
+// runs in PowerPoint and must never be left without its controls.
+const logFile = () => path.join(app.getPath('userData'), 'logs', 'main.log');
+function log(...a) {
+  const line = `${new Date().toISOString()} ${a.map(x => (x instanceof Error ? x.stack : typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}\n`;
+  try {
+    fs.mkdirSync(path.dirname(logFile()), { recursive: true });
+    const st = fs.existsSync(logFile()) && fs.statSync(logFile());
+    if (st && st.size > 512 * 1024) fs.renameSync(logFile(), logFile() + '.old');
+    fs.appendFileSync(logFile(), line);
+  } catch {}
+  if (process.env.MP_SELFTEST) console.log('[log]', line.trim());
+}
+process.on('uncaughtException', e => log('uncaught', e));
+process.on('unhandledRejection', e => log('unhandled', e));
+app.on('child-process-gone', (_e, d) => log('process gone', d.type, d.reason, d.exitCode));
+
 // ---------- persistence ----------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const libraryFile = () => path.join(app.getPath('userData'), 'library.json');
@@ -132,14 +151,65 @@ async function readDeck(file) {
   const k = file.toLowerCase();
   // From the file itself when it's a .pptx (instant, even during a show); an old .ppt asks PowerPoint.
   let info = null;
-  if (/\.(pptx|ppsx|pptm|ppsm)$/i.test(file)) { try { info = slideLinks.describe(file); } catch (e) { console.warn('describe', e.message); } }
+  if (/\.(pptx|ppsx|pptm|ppsm)$/i.test(file)) { try { info = slideLinks.describe(file); } catch (e) { log('describe', e.message); } }
   if (!info) info = await ppt.open(file);
   const dir = thumbsDirFor(file);
   const d = { key: k, info, dir, ready: 0, extra: new Set() };
   decks.set(k, d);
   touchRecent(file, info.name);
   makeThumbs(d); // in the background; the grid fills in as they come
+  watchDeck(file);
+  if (!/\.(pptx|ppsx|pptm|ppsm)$/i.test(file)) linksCopy(file, dir);
   return deckPayload(d);
+}
+
+// ---------- a presentation saved again (edited in PowerPoint) ----------
+// Read again where it stands: same place in the program and the recents, new slides, notes,
+// buttons and pictures. Not while it's on the screen (PowerPoint shows the copy it opened):
+// then right after that show ends, so starting it again shows the new one.
+const watched = new Map(); // path (lower case) → timer
+function watchDeck(file) {
+  const k = file.toLowerCase();
+  if (watched.has(k)) return;
+  // A cheap look at its date every 2 s (works on USB sticks and network folders too).
+  fs.watchFile(file, { interval: 2000 }, (cur, prev) => {
+    if (!cur.mtimeMs || (cur.mtimeMs === prev.mtimeMs && cur.size === prev.size)) return;
+    // PowerPoint writes in steps: wait until it's done.
+    clearTimeout(watched.get(k));
+    watched.set(k, setTimeout(() => refreshDeck(file), 1500));
+  });
+  watched.set(k, null);
+}
+const refreshLater = new Set();
+async function refreshDeck(file) {
+  const k = file.toLowerCase();
+  const old = decks.get(k);
+  if (!old || !fs.existsSync(file)) return;
+  if (show.running && same(show.path, file)) { refreshLater.add(k); return; }
+  refreshLater.delete(k);
+  try { thumbsDirFor(file); } catch { return; }
+  if (thumbsDirFor(file) === old.dir) return; // the same version after all
+  log('refresh', file);
+  decks.delete(k);
+  // The app's own read-only copy in PowerPoint is the old version: close it (never one the
+  // operator has open in PowerPoint), the next picture or show opens the new one.
+  await ppt.close(file).catch(() => {});
+  try {
+    const d = await openDeck(file);
+    controlWin?.webContents.send('deck-updated', d);
+  } catch (e) { log('refresh', e.message); decks.set(k, old); }
+}
+
+// An old .ppt: its links and action buttons are read from a .pptx copy PowerPoint saves once
+// (cached with its slide pictures), so a tap on a button is instant instead of asking
+// PowerPoint shape by shape during the show (seconds, and then the click went to PowerPoint).
+async function linksCopy(file, dir) {
+  const copy = path.join(dir, 'links.pptx');
+  if (!fs.existsSync(copy)) {
+    fs.mkdirSync(dir, { recursive: true });
+    try { await ppt.pptxCopy(file, copy); } catch (e) { log('ppt copy', e.message); return; }
+  }
+  slideLinks.setCopy(file, copy);
 }
 const deckPayload = d => ({ ...d.info, thumbs: pathToFileURL(d.dir).href + '/', ready: d.ready, extra: [...d.extra] });
 
@@ -159,7 +229,7 @@ async function makeThumbs(d) {
     // next slide's preview needs them; before, one failure stopped them until a restart).
     for (let tries = 0; ; tries++) {
       if (decks.get(d.key) !== d) return; // closed meanwhile
-      try { await ppt.thumbs(d.info.path, d.dir, w, h, from, to); break; } catch (e) { console.warn('thumbs', e.message); }
+      try { await ppt.thumbs(d.info.path, d.dir, w, h, from, to); break; } catch (e) { log('thumbs', e.message); }
       await new Promise(r => setTimeout(r, [2000, 5000, 15000][tries] || 30000));
     }
     d.ready = to;
@@ -185,12 +255,15 @@ let pollTimer = null;
 let showHwnd = null;
 let findingShow = false;
 let showRect = null; // the show window, in screen pixels
+// A show in a window: the part of it where the slides are ([x, y, w, h], 0..1), so the live view
+// leaves out PowerPoint's title bar and scroll bar. Full screen: null.
+let showCrop = null;
 let showCoversControls = false; // the show is full screen on the operator's own screen
 
 // What the page gets: the state plus the id to capture the show window for the live view.
 // Also where the show is: inside a custom show (its name), and the presentations a link came from.
 const publicShow = () => ({
-  ...show, sourceId: show.running && showHwnd ? `window:${showHwnd}:0` : null,
+  ...show, sourceId: show.running && showHwnd ? `window:${showHwnd}:0` : null, crop: show.running && showHwnd ? showCrop : null,
   named: show.running && named && same(named.path, show.path) ? named.name : null,
   chain: show.running ? returnTo.map(r => ({ path: r.path, slide: r.slide })) : [],
 });
@@ -205,9 +278,13 @@ function poll() {
   return pollOnce().finally(() => {
     polling = false;
     if (pollAgain) { pollAgain = false; poll(); }
-    else if (show.running) pollTimer = setTimeout(poll, 300);
+    // During a show, often. Otherwise now and then, to notice a show started in PowerPoint itself,
+    // or one still running from before the app was (re)opened: never started for that.
+    else pollTimer = setTimeout(poll, show.running ? 300 : 2500);
   });
 }
+// The first look at PowerPoint, before the window asks what's on.
+let firstPoll = null;
 async function pollOnce() {
   let s;
   const tp = Date.now();
@@ -220,7 +297,7 @@ async function pollOnce() {
   if (s.running && s.path && !decks.has(s.path.toLowerCase()) && !following.has(s.path.toLowerCase())) {
     const k = s.path.toLowerCase();
     following.add(k);
-    openDeck(s.path).then(d => controlWin?.webContents.send('deck-opened', d)).catch(e => console.warn('follow', e.message)).finally(() => following.delete(k));
+    openDeck(s.path).then(d => controlWin?.webContents.send('deck-opened', d)).catch(e => log('follow', e.message)).finally(() => following.delete(k));
   }
   // The linked presentation's show ended: back to where we were, like PowerPoint.
   // (Its end is reached when it closes, or when it gets to the "end of slide show" screen.)
@@ -229,14 +306,15 @@ async function pollOnce() {
     show = s;
     startShow(back.path, back.slide, { keepReturn: true, cover: true })
       .then(() => back.named && ppt.namedShow(back.named.name, back.named.from, back.slide).then(() => { named = back.named; poll(); }))
-      .catch(e => console.warn('return', e.message));
+      .catch(e => log('return', e.message));
     return;
   }
   if (!s.running && !switching) { returnTo.length = 0; endingAll = false; named = null; }
+  if (!s.running && refreshLater.size) for (const k of [...refreshLater]) { const d = decks.get(k); if (d) refreshDeck(d.info.path); }
   // A show started some other way (in PowerPoint itself): find its window for the live view.
   if (s.running && !showHwnd && !findingShow) {
     findingShow = true;
-    ppt.findShow().then(f => { showHwnd = f.hwnd; showRect = f.rect; sendShow(); }).catch(() => {}).finally(() => { findingShow = false; });
+    ppt.findShow().then(f => { showHwnd = f.hwnd; showRect = f.rect; showCrop = f.content || null; sendShow(); }).catch(() => {}).finally(() => { findingShow = false; });
   }
   show = s;
   if (changed) {
@@ -258,29 +336,53 @@ const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLower
 async function startShow(file, slide, opts = {}) {
   switching++;
   const covering = show.running || opts.cover;
-  if (covering) cover(true);
+  if (covering) await cover(true);
   try { return await startShowNow(file, slide, opts); } finally { switching--; if (covering) cover(false); }
 }
-let coverWin = null;
-function cover(on) {
+// The cover holds the last slide on the screen (a picture of the live show), so going from one
+// presentation to the other looks like one show: no desktop, no PowerPoint window in between.
+// Works with one screen too. It never stays up more than a few seconds, whatever happens.
+let coverWin = null, coverSafety = null;
+async function lastSlidePicture() {
+  try {
+    const data = await Promise.race([
+      controlWin?.webContents.executeJavaScript('typeof liveFrame === "function" ? liveFrame() : null'),
+      new Promise(r => setTimeout(() => r(null), 250)),
+    ]);
+    if (typeof data !== 'string' || !data.startsWith('data:image/jpeg;base64,')) return null;
+    const file = path.join(app.getPath('temp'), `ma3madan-cover-${process.pid}.jpg`);
+    fs.writeFileSync(file, Buffer.from(data.slice(23), 'base64'));
+    return pathToFileURL(file).href + '?' + Date.now();
+  } catch { return null; }
+}
+async function cover(on) {
   if (!on) {
-    const w = coverWin; coverWin = null;
+    const w = coverWin; coverWin = null; clearTimeout(coverSafety);
     // A little after the new show is placed, so it's already drawn under the cover.
-    setTimeout(() => { if (w && !w.isDestroyed()) w.destroy(); }, 350);
+    setTimeout(() => { if (w && !w.isDestroyed()) w.destroy(); }, 450);
     return;
   }
   if (coverWin && !coverWin.isDestroyed()) return;
   const target = showTarget();
-  if (!target.display || target.display.id === controlDisplay().id) return; // one screen: nothing to hide from
+  if (!target.display || target.windowed) return;
+  clearTimeout(coverSafety);
+  coverSafety = setTimeout(() => cover(false), 8000);
   try {
-    coverWin = new BrowserWindow({
+    const picture = await lastSlidePicture();
+    const w = coverWin = new BrowserWindow({
       ...target.display.bounds, frame: false, show: false, backgroundColor: '#000000', skipTaskbar: true,
       focusable: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false,
+      webPreferences: { javascript: false },
     });
-    coverWin.setAlwaysOnTop(true, 'screen-saver');
-    coverWin.setBounds(target.display.bounds);
-    coverWin.showInactive();
-  } catch (e) { console.warn('cover', e.message); coverWin = null; }
+    w.setAlwaysOnTop(true, 'screen-saver');
+    w.setBounds(target.display.bounds);
+    const shown = new Promise(r => { w.once('ready-to-show', r); setTimeout(r, 400); });
+    const html = path.join(__dirname, 'cover.html');
+    if (picture) w.webContents.once('dom-ready', () => w.webContents.insertCSS(`#i{background-image:url("${picture}")}`).catch(() => {}));
+    w.loadURL(pathToFileURL(html).href);
+    await shown;
+    if (coverWin === w && !w.isDestroyed()) { w.showInactive(); await new Promise(r => setTimeout(r, 60)); }
+  } catch (e) { log('cover', e.message); coverWin = null; }
 }
 // PowerPoint puts its show on top when it's placed: the cover goes back over it.
 function raiseCover() { if (coverWin && !coverWin.isDestroyed()) { coverWin.setAlwaysOnTop(true, 'screen-saver'); coverWin.moveTop(); } }
@@ -318,18 +420,19 @@ async function startShowNow(file, slide, opts) {
     // slides, notes and sections are read right after.
     if (!fs.existsSync(file)) throw new Error('missing');
     await ppt.start(file, slide || 1, !!target.windowed, monitor);
-    openDeck(file).then(d => controlWin?.webContents.send('deck-opened', d)).catch(e => console.warn('open', e.message));
+    openDeck(file).then(d => controlWin?.webContents.send('deck-opened', d)).catch(e => log('open', e.message));
   }
   if (opts.notify && decks.has(file.toLowerCase())) controlWin?.webContents.send('deck-opened', deckPayload(decks.get(file.toLowerCase())));
   try {
     const found = await ppt.findShow();
     showHwnd = found.hwnd;
     showRect = found.rect;
+    showCrop = found.content || null;
     // PowerPoint was told the screen; make sure it fills it exactly (else Windows keeps the taskbar).
     await placeShow(target);
     raiseCover();
     recheckPlacement(target);
-  } catch (e) { console.warn('show window', e.message); }
+  } catch (e) { log('show window', e.message); }
   // Keys stay with the operator's window (unless the show covers it: one screen only).
   showCoversControls = !target.windowed && target.display?.id === controlDisplay().id;
   if (!showCoversControls) setTimeout(() => controlWin?.focus(), 150);
@@ -342,7 +445,12 @@ async function showCommand(c) {
   if (process.env.MP_SELFTEST) console.log('[cmd]', c.action, 'running', show.running);
   if (!show.running) return publicShow();
   switch (c.action) {
-    case 'next': await ppt.next(); break;
+    case 'next':
+      // The end of a presentation a link opened: PowerPoint goes back to the one before. Cover
+      // first, so the moment between them shows the last slide, not the desktop.
+      if (returnTo.length && !named && show.slide === show.count && (show.click || 0) >= (show.clicks || 0)) await cover(true);
+      await ppt.next();
+      break;
     case 'prev': await ppt.prev(); break;
     case 'go': await ppt.go(c.n); break;
     case 'first': await ppt.go(1); break;
@@ -355,7 +463,7 @@ async function showCommand(c) {
     // Back where the show came from: out of a custom show, or to the presentation a link left.
     case 'back':
       if (named && same(named.path, show.path)) { named = null; await ppt.jump('end'); }
-      else if (returnTo.length) { cover(true); await ppt.end(); setTimeout(() => cover(false), 4000); }
+      else if (returnTo.length) { await cover(true); await ppt.end(); setTimeout(() => cover(false), 4000); }
       break;
     case 'end': endingAll = true; returnTo.length = 0; await ppt.end(); break;
   }
@@ -401,12 +509,15 @@ async function showClick(sx, sy) {
   }
   // Anything else (animation triggers, video buttons): a real click. The show window has the
   // screen's shape, with the slide letterboxed inside it.
-  if (!showRect) { try { const f = await ppt.findShow(); showHwnd = f.hwnd; showRect = f.rect; } catch {} }
+  if (!showRect) { try { const f = await ppt.findShow(); showHwnd = f.hwnd; showRect = f.rect; showCrop = f.content || null; } catch {} }
   let fx = sx, fy = sy;
   const d = decks.get(String(show.path || '').toLowerCase());
   if (showRect && d) {
-    const win = showRect.w / showRect.h, slide = d.info.width / d.info.height;
+    // In a window, the slides are drawn below PowerPoint's title bar: only that part counts.
+    const c = Array.isArray(showCrop) ? showCrop : [0, 0, 1, 1];
+    const win = (showRect.w * c[2]) / (showRect.h * c[3]), slide = d.info.width / d.info.height;
     if (win > slide) { const w = slide / win; fx = (1 - w) / 2 + sx * w; } else { const h = win / slide; fy = (1 - h) / 2 + sy * h; }
+    fx = c[0] + fx * c[2]; fy = c[1] + fy * c[3];
   }
   // The keyboard comes back to this window afterwards, but only when the show is on another
   // screen: with one screen the show covers everything, and taking focus from it pauses it.
@@ -483,6 +594,13 @@ function createControl() {
   controlWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   controlWin.webContents.on('will-navigate', e => e.preventDefault());
   controlWin.on('closed', () => { controlWin = null; app.quit(); });
+  // The page crashed or froze (low memory on a weak computer): load it again. The show goes on in
+  // PowerPoint meanwhile, and the page picks it up where it is.
+  controlWin.webContents.on('render-process-gone', (_e, d) => {
+    log('page gone', d.reason, d.exitCode);
+    if (d.reason !== 'clean-exit') setTimeout(() => { if (controlWin && !controlWin.isDestroyed()) controlWin.reload(); }, 500);
+  });
+  controlWin.on('unresponsive', () => log('page not responding'));
 }
 
 // ---------- IPC ----------
@@ -522,13 +640,14 @@ ipcMain.handle('deck-close', safe(async file => {
   const k = file.toLowerCase();
   if (show.running && show.path?.toLowerCase() === k) await ppt.end();
   decks.delete(k);
+  fs.unwatchFile(file); watched.delete(k);
   await ppt.close(file);
   return true;
 }));
 ipcMain.handle('show-start', safe(startShow));
 ipcMain.handle('show-cmd', safe(showCommand));
 ipcMain.handle('show-click', safe(showClick));
-ipcMain.handle('show-state', () => publicShow());
+ipcMain.handle('show-state', async () => { await Promise.race([firstPoll, new Promise(r => setTimeout(r, 4000))]).catch(() => {}); return publicShow(); });
 
 // ---------- phone remote ----------
 ipcMain.handle('qr-svg', (_e, text) => {
@@ -550,7 +669,7 @@ ipcMain.handle('thumb-need', async (_e, file, list) => {
   for (const n of list.slice(0, 3)) {
     if (!(n >= 1 && n <= d.info.slides.length) || n <= d.ready || d.extra.has(n)) continue;
     d.extra.add(n); // asked for once at a time
-    try { await ppt.exportOne(d.info.path, n, path.join(d.dir, `${n}.png`), w, h); } catch (e) { d.extra.delete(n); console.warn('thumb-need', e.message); continue; }
+    try { await ppt.exportOne(d.info.path, n, path.join(d.dir, `${n}.png`), w, h); } catch (e) { d.extra.delete(n); log('thumb-need', e.message); continue; }
     controlWin?.webContents.send('thumbs', { path: d.info.path, ready: d.ready, extra: [...d.extra] });
   }
 });
@@ -563,7 +682,7 @@ ipcMain.handle('thumb-data', async (_e, file, n, width) => {
   if (width > 480) {
     const big = path.join(d.dir, `big-${n}.png`);
     if (!fs.existsSync(big)) {
-      try { await ppt.exportOne(d.info.path, n, big, 1280, Math.round(1280 * d.info.height / d.info.width)); } catch (e) { console.warn('big slide', e.message); }
+      try { await ppt.exportOne(d.info.path, n, big, 1280, Math.round(1280 * d.info.height / d.info.width)); } catch (e) { log('big slide', e.message); }
     }
     if (fs.existsSync(big)) src = big;
   }
@@ -607,7 +726,11 @@ app.whenReady().then(() => {
   // The phone link, shared with Ma3madan Play when both are open (hub.js).
   hub = createHub({ app: 'ppt', title: APP_NAME, version: app.getVersion(), window: () => controlWin, computerName: () => require('os').hostname(), phoneDir: path.join(__dirname, 'phone') });
   controlWin.webContents.on('did-finish-load', () => hub.pageReady());
-  if (settings.remoteOn && (!process.env.MP_SELFTEST || process.env.MP_LINK_TEST)) hub.start();
+  // A show still running from before (the app closed or crashed during it): take it over as it
+  // is, same presentation, same slide. Nothing here ends or restarts it.
+  firstPoll = poll();
+  // The window first; the phone link a moment later (a slow computer opens faster).
+  if (settings.remoteOn && (!process.env.MP_SELFTEST || process.env.MP_LINK_TEST)) setTimeout(() => hub.start(), process.env.MP_SELFTEST ? 0 : 2000);
   if (process.env.MP_SELFTEST) controlWin.webContents.on('console-message', e => console.log('[page]', e.message));
   if (process.env.MP_SELFTEST) require(process.env.MP_REMOTE_HOST ? '../test/remote-host' : process.env.MP_SHOTS ? '../test/readme-shots' : '../test/selftest')(controlWin, { app, ppt });
   screen.on('display-added', sendDisplays);
@@ -617,7 +740,7 @@ app.whenReady().then(() => {
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => { if (show.running) setTimeout(() => placeShow(showTarget()).catch(() => {}), 500); });
   // Start the window helper now, not on the first show: it takes a second or two to load, and
   // a show placed late is one the audience sees jump. Locked-down PCs may not allow it at all.
-  ppt.warm().catch(e => { console.warn('window helper', e.message); setTimeout(() => controlWin?.webContents.send('notice', { key: 'winHelperFailed' }), 3000); });
+  setTimeout(() => ppt.warm().catch(e => { log('window helper', e.message); setTimeout(() => controlWin?.webContents.send('notice', { key: 'winHelperFailed' }), 3000); }), process.env.MP_SELFTEST ? 0 : 1200);
   setTimeout(pruneThumbs, 30000);
   if (app.isPackaged) {
     const checkForUpdate = () => updater.check().then(info => info && controlWin?.webContents.send('update-available', info)).catch(() => {});

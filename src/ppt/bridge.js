@@ -11,9 +11,9 @@ const readline = require('readline');
 const here = __dirname.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
 
 // Only ASCII crosses the pipe: everything else as \uXXXX (see host.js).
-const LOW = new Set(['thumbs', 'exportOne']); // background work (slide pictures, the phone's sharp ones too)
+const LOW = new Set(['thumbs', 'exportOne', 'pptxCopy']); // background work (slide pictures, the phone's sharp ones too)
 // Not something the operator did (the show's state is read a few times a second).
-const QUIET = new Set(['thumbs', 'exportOne', 'state', 'ping', 'find', 'monitor']);
+const QUIET = new Set(['thumbs', 'exportOne', 'pptxCopy', 'state', 'ping', 'find', 'monitor']);
 // Background work starts only this long after the operator's last tap: a batch of slide
 // pictures takes a second or more on a slow computer, and the next tap would wait behind it.
 const CALM_MS = 1500;
@@ -71,7 +71,7 @@ class Helper {
       job.reject(new Error(`${this.name}: ${job.cmd} timed out`));
       this.kill(); // stuck (a PowerPoint dialog?): start fresh next time
       done();
-    }, job.cmd === 'thumbs' || job.cmd === 'open' ? 120000 : 15000);
+    }, job.cmd === 'thumbs' || job.cmd === 'open' || job.cmd === 'pptxCopy' ? 120000 : 15000);
     this.pending.set(id, {
       resolve: v => { clearTimeout(timer); job.resolve(v); done(); },
       reject: e => { clearTimeout(timer); job.reject(e); done(); },
@@ -91,6 +91,7 @@ module.exports = {
   thumbs: (file, dir, w, h, from, to) => host.call('thumbs', file, dir, w, h, from, to),
   exportOne: (file, n, out, w, h) => host.call('exportOne', file, n, out, w, h),
   close: file => host.call('close', file),
+  pptxCopy: (file, out) => host.call('pptxCopy', file, out),
   start: (file, slide, windowed, monitor) => host.call('start', file, slide, windowed, monitor || null),
   end: () => host.call('end'),
   state: () => host.call('state'),

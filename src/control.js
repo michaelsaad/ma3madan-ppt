@@ -559,7 +559,42 @@ function renderStartButtons() {
 
 // ---------- presenter view ----------
 let liveSource = null, liveStream = null;
+// The part of the live picture where the slides are (in its own pixels): all of it in full
+// screen; for a show in a window, without PowerPoint's title bar and scroll bar.
+function liveArea(v) {
+  const c = show.crop;
+  if (!Array.isArray(c) || c.length !== 4 || !(c[2] > 0.2 && c[3] > 0.2)) return { x: 0, y: 0, w: v.videoWidth, h: v.videoHeight };
+  return { x: c[0] * v.videoWidth, y: c[1] * v.videoHeight, w: c[2] * v.videoWidth, h: c[3] * v.videoHeight };
+}
+// The live picture placed so that only that part shows, fitted in the box like the slide image.
+// (object-view-box doesn't apply to a live capture.)
+function applyCrop() {
+  const v = $('live'), box = $('current'), c = show.crop;
+  const ok = Array.isArray(c) && c.length === 4 && c[2] > 0.2 && c[3] > 0.2 && v.videoWidth && v.videoHeight;
+  if (!ok) { for (const k of ['width', 'height', 'left', 'top', 'inset', 'objectFit', 'clipPath']) v.style[k] = ''; return; }
+  const W = box.clientWidth, H = box.clientHeight, a = liveArea(v);
+  let aw = W, ah = W * a.h / a.w;
+  if (ah > H) { ah = H; aw = H * a.w / a.h; }
+  const vw = aw / c[2], vh = ah / c[3];
+  Object.assign(v.style, { inset: 'auto', right: 'auto', bottom: 'auto', objectFit: 'fill', width: vw + 'px', height: vh + 'px', left: ((W - aw) / 2 - c[0] * vw) + 'px', top: ((H - ah) / 2 - c[1] * vh) + 'px',
+    clipPath: `inset(${c[1] * 100}% ${(1 - c[0] - c[2]) * 100}% ${(1 - c[1] - c[3]) * 100}% ${c[0] * 100}%)` });
+}
+$('live').addEventListener('loadedmetadata', applyCrop);
+$('live').addEventListener('resize', applyCrop);
+new ResizeObserver(() => applyCrop()).observe($('current'));
+
+// The projector as it is now, as a picture (main.js holds it up while the show changes over).
+function liveFrame() {
+  const v = $('live');
+  if (!$('current').classList.contains('has-live') || !v.videoWidth || !v.videoHeight) return null;
+  const a = liveArea(v), c = document.createElement('canvas');
+  c.width = Math.round(a.w); c.height = Math.round(a.h);
+  c.getContext('2d').drawImage(v, a.x, a.y, a.w, a.h, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.9);
+}
+
 async function setLive(sourceId) {
+  applyCrop();
   if (sourceId === liveSource) return;
   liveSource = sourceId;
   liveStream?.getTracks().forEach(tr => tr.stop());
@@ -649,7 +684,14 @@ function renderStrip(d) {
   const box = $('strip');
   box.innerHTML = '';
   for (let n = sec.first; n < sec.first + sec.count; n++) box.appendChild(slideCard(d, d.slides[n - 1], { strip: true }));
-  box.querySelector('.card.current')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  // The slide on screen in the middle of the strip, going forward or back (after layout, and
+  // the strip only: never the page around it).
+  requestAnimationFrame(() => {
+    const cur = box.querySelector('.card.current');
+    if (!cur) return;
+    const b = box.getBoundingClientRect(), c = cur.getBoundingClientRect();
+    box.scrollBy({ left: (c.left + c.width / 2) - (b.left + b.width / 2), behavior: 'instant' });
+  });
 }
 
 function openPvGrid() {
@@ -669,7 +711,8 @@ $('current').addEventListener('click', e => {
   const v = $('live');
   const hasLive = $('current').classList.contains('has-live') && v.videoWidth && v.videoHeight;
   const slide = d.width / d.height;
-  const ratio = hasLive ? v.videoWidth / v.videoHeight : slide;
+  const area = hasLive ? liveArea(v) : null;
+  const ratio = hasLive ? area.w / area.h : slide;
   let w = box.width, h = box.width / ratio;
   if (h > box.height) { h = box.height; w = h * ratio; }
   const x0 = box.left + (box.width - w) / 2, y0 = box.top + (box.height - h) / 2;
@@ -737,7 +780,14 @@ function onShow(s) {
   let moved = false;
   if (s.running && s.path && !same(s.path, active) && (!was.running || !active || same(active, was.path) || followShow)) {
     if (deckOf(s.path)) { active = deckOf(s.path).path; moved = true; followShow = false; }
-    else followShow = true; // a link to one not read yet: follow it once it is (onDeckOpened)
+    else {
+      followShow = true; // a link to one not read yet: follow it once it is (onDeckOpened)
+      // Ask for it too: the news that it was read may have come before this page was listening
+      // (the app opened during a show, after a crash).
+      openDeck(s.path, true).then(ok => {
+        if (ok && followShow && show.running && same(show.path, s.path)) { active = deckOf(s.path).path; followShow = false; render(); window.pushRemote?.(); }
+      });
+    }
   }
   if (s.running) setLive(s.sourceId);
   else setLive(null);
@@ -1002,6 +1052,15 @@ api.onDeckOpened(d => {
   if (!deckOf(d.path)) open.push(d);
   if (show.running && same(show.path, d.path) && (followShow || !active)) { active = deckOf(d.path).path; followShow = false; }
   api.loadLibrary().then(lib => { library = lib; render(); });
+});
+// A presentation was saved again (edited in PowerPoint): the new version, in the same place.
+api.onDeckUpdated(d => {
+  if (!d?.path) return;
+  const i = open.findIndex(x => same(x.path, d.path));
+  if (i >= 0) open[i] = d; else open.push(d);
+  stripKey = '';
+  toast(t('deckUpdated', { name: d.name }));
+  api.loadLibrary().then(lib => { const program = library.program; library = lib; library.program = program; render(); window.pushRemote?.(); });
 });
 api.onNotice(n => toast(t(n.key, n)));
 api.onThumbs(({ path: p, ready, extra }) => {

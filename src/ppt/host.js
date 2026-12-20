@@ -11,13 +11,23 @@
 
 var pp = null;
 var decks = {};
+var mine = {}; // presentations this app opened (not ones the operator has open in PowerPoint)
 var namedFrom = 0; // the slide a custom show was started from // full path (lower case) → Presentation
 
 function app() {
-  if (pp) { try { pp.Name; return pp; } catch (e) { pp = null; decks = {}; } }
+  if (pp) { try { pp.Name; return pp; } catch (e) { pp = null; decks = {}; mine = {}; } }
   pp = new ActiveXObject("PowerPoint.Application");
   return pp;
 }
+
+// Is PowerPoint running at all? Asking it over COM would start it.
+function powerPointRunning() {
+  try {
+    var r = GetObject("winmgmts:").ExecQuery("select Handle from Win32_Process where Name='POWERPNT.EXE'");
+    return r.Count > 0;
+  } catch (e) { return true; }
+}
+function hasDecks() { for (var k in decks) if (decks.hasOwnProperty(k)) return true; return false; }
 
 // ---------- JSON out (JScript 5.8 under cscript has no JSON object) ----------
 function str(s) {
@@ -55,7 +65,8 @@ function deck(path) {
 // A presentation opened without a window closes when its show ends: open it again when needed.
 function ensure(path) {
   try { return deck(path); } catch (e) {}
-  var d = alreadyOpen(path) || app().Presentations.Open(path, -1, 0, 0);
+  var d = alreadyOpen(path);
+  if (!d) { d = app().Presentations.Open(path, -1, 0, 0); mine[key(path)] = true; }
   decks[key(path)] = d;
   return d;
 }
@@ -75,7 +86,8 @@ function open(path) {
   if (!d) {
     // Read-only and without a window: the file stays untouched, and the operator can still open it
     // in PowerPoint to edit at the same time.
-    d = alreadyOpen(path) || a.Presentations.Open(path, -1, 0, 0);
+    d = alreadyOpen(path);
+    if (!d) { d = a.Presentations.Open(path, -1, 0, 0); mine[key(path)] = true; }
     decks[key(path)] = d;
   }
   return describe(d);
@@ -147,6 +159,13 @@ function exportOne(path, n, file, width, height) {
   return true;
 }
 
+// An old .ppt saved as a .pptx copy, so the app can read its links from the file (asking
+// PowerPoint shape by shape during a show takes seconds).
+function pptxCopy(path, out) {
+  ensure(path).SaveCopyAs(out, 24); // ppSaveAsOpenXMLPresentation
+  return true;
+}
+
 // No "Save changes?" from PowerPoint for what the app did. Its own copies are read-only (nothing
 // to save); a presentation the user opened in PowerPoint goes back to how it was before the show
 // (still "unsaved" if it had changes of the user's own).
@@ -158,9 +177,9 @@ function markClean(d) {
 function close(path) {
   var d = null;
   try { d = deck(path); } catch (e) { return false; }
-  markClean(d);
-  try { d.Close(); } catch (e) {}
-  delete decks[key(path)];
+  // The operator's own one (open for editing in PowerPoint) stays open: only forgotten here.
+  if (mine[key(path)]) { markClean(d); try { d.Close(); } catch (e) {} }
+  delete decks[key(path)]; delete mine[key(path)];
   return true;
 }
 
@@ -229,9 +248,21 @@ function view() {
 // slide's details only when the slide changed.
 var seen = { count: -1, w: null, v: null, path: '', total: 0, slide: -1, clicks: 0 };
 function state() {
+  // Watching for a show while none is on (the app just opened, maybe after a crash, or a show
+  // started in PowerPoint itself): never start PowerPoint for that, and don't hold on to it
+  // afterwards, or it would stay running in the background after the operator closes it.
+  var borrowed = false;
+  if (!pp) {
+    if (!powerPointRunning()) return { running: false };
+    borrowed = !hasDecks();
+  }
   var a = app(), n = 0;
-  try { n = a.SlideShowWindows.Count; } catch (e) { return { running: false, error: String(e.message) }; }
-  if (!n) { seen.count = 0; seen.w = null; return { running: false }; }
+  try { n = a.SlideShowWindows.Count; } catch (e) { pp = null; return { running: false, error: String(e.message) }; }
+  if (!n) {
+    seen.count = 0; seen.w = null; seen.v = null;
+    if (borrowed || !hasDecks()) { pp = null; a = null; CollectGarbage(); }
+    return { running: false };
+  }
   if (n != seen.count || !seen.w) {
     seen.count = n; seen.w = a.SlideShowWindows.Item(n); seen.v = seen.w.View;
     seen.path = String(seen.w.Presentation.FullName); seen.total = seen.w.Presentation.Slides.Count; seen.slide = -1;
@@ -365,8 +396,8 @@ function namedShow(name, from, at) {
 // On exit: close what we opened, and PowerPoint too if nothing else is open in it.
 function quit(closeApp) {
   end();
-  for (var k in decks) if (decks.hasOwnProperty(k)) { markClean(decks[k]); try { decks[k].Close(); } catch (e) {} }
-  decks = {};
+  for (var k in decks) if (decks.hasOwnProperty(k) && mine[k]) { markClean(decks[k]); try { decks[k].Close(); } catch (e) {} }
+  decks = {}; mine = {};
   if (closeApp && pp && pp.Presentations.Count == 0) { try { pp.Quit(); } catch (e) {} }
   return true;
 }
@@ -374,7 +405,7 @@ function quit(closeApp) {
 var commands = {
   quit: quit,
   ping: function () { return String(app().Version); },
-  open: open, thumbs: thumbs, exportOne: exportOne, close: close,
+  open: open, thumbs: thumbs, pptxCopy: pptxCopy, exportOne: exportOne, close: close,
   hit: hit, jump: jump, namedShow: namedShow, start: start, end: end, state: state, go: go, next: next, prev: prev,
   screen: screen, resume: resume, pointer: pointer, erase: erase
 };

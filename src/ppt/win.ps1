@@ -19,6 +19,8 @@ public class Win {
   [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int size);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -69,6 +71,29 @@ public class Win {
 
   // The slide show: full screen it's a "screenClass" window; in a window it's a PowerPoint frame
   // whose title starts with "PowerPoint Slide Show".
+  // Where the slides are drawn inside a show in a window (below its title bar, beside its
+  // scroll bar), as parts of the window's visible frame, which is what the live view captures.
+  // Full screen: the whole window (null).
+  public static double[] Content(IntPtr h) {
+    var c = new StringBuilder(64); GetClassName(h, c, 64);
+    if (c.ToString() != "PPTFrameClass") return null;
+    RECT f;
+    if (DwmGetWindowAttribute(h, 9, out f, Marshal.SizeOf(typeof(RECT))) != 0) GetWindowRect(h, out f); // DWMWA_EXTENDED_FRAME_BOUNDS
+    RECT area = new RECT(); bool got = false; int scroll = 0;
+    EnumChildWindows(h, (k, l) => {
+      if (!IsWindowVisible(k)) return true;
+      var kc = new StringBuilder(64); GetClassName(k, kc, 64);
+      RECT r; GetWindowRect(k, out r);
+      if (kc.ToString() == "MDIClient" && !got) { area = r; got = true; }
+      else if (kc.ToString() == "NUIScrollbar") scroll = r.L;
+      return true;
+    }, IntPtr.Zero);
+    if (!got || f.R <= f.L || f.B <= f.T) return null;
+    int right = (scroll > area.L && scroll < area.R) ? scroll : area.R;
+    double fw = f.R - f.L, fh = f.B - f.T;
+    return new double[] { (area.L - f.L) / fw, (area.T + 1 - f.T) / fh, (right - area.L) / fw, (area.B - area.T - 1) / fh }; // 1 px: the edge of its bar
+  }
+
   public static IntPtr Show() {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, l) => {
@@ -93,7 +118,7 @@ function Find() {
 
 $commands = @{
   ping = { @{ dpi = $dpi } }
-  find = { $h = Find; @{ hwnd = [int64]$h; rect = (Rect $h) } }
+  find = { $h = Find; @{ hwnd = [int64]$h; rect = (Rect $h); content = [Win]::Content($h) } }
   # The screen at x, y (real pixels): its exact rectangle and its name for PowerPoint (DISPLAY2…).
   monitor = { param($a) $m = [Win]::Monitor($a.x, $a.y); $r = $m.rcMonitor; @{ device = $m.szDevice; rect = @{ x = $r.L; y = $r.T; w = $r.R - $r.L; h = $r.B - $r.T } } }
   # Fill the screen at x, y exactly. Exactly is what makes Windows treat it as full screen (no
