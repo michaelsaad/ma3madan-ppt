@@ -297,6 +297,27 @@
   @keyframes drawer-rtl { from { transform: translateX(100%); } to { transform: none; } }
   .pdrawer-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px; font-size: 17px; }
   .pdrawer .pdecks { flex: 1; overflow-y: auto; padding: 0 12px 20px; }
+  /* YouTube search on the phone */
+  .yt-search-btn { width: 100%; min-height: 48px; justify-content: flex-start; gap: 10px; padding: 0 14px; border-radius: 12px; font-weight: 600; }
+  .yt-search-btn[hidden], .yt-results[hidden] { display: none; }
+  .yt-search-btn span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .yt-results { display: flex; flex-direction: column; gap: 4px; }
+  .ytr { display: flex; flex-direction: column; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+  .ytr-main { display: flex; align-items: center; gap: 10px; padding: 6px; min-height: 64px; border: 0; border-radius: 0; background: transparent; justify-content: flex-start; text-align: start; }
+  .ytr-th { width: 96px; flex: none; aspect-ratio: 16 / 9; border-radius: 6px; background: #000 center/cover no-repeat; position: relative; }
+  .ytr-th i { position: absolute; right: 3px; bottom: 3px; padding: 0 4px; border-radius: 4px; background: rgba(0,0,0,.8); color: #fff; font: 600 11px ui-monospace, Consolas, monospace; font-style: normal; }
+  .ytr-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .ytr-tx b { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .ytr-tx small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ytr-acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 0 6px 8px; }
+  .ytr-acts[hidden] { display: none; }
+  .ytr-acts button { min-height: 42px; padding: 0 6px; gap: 4px; font-size: 12.5px; border-radius: 10px; }
+  .ytr-acts button svg { width: 16px; height: 16px; }
+  .ytr-acts button.sent { background: var(--live); border-color: var(--live); color: #fff; }
+  .yt-note { margin: 4px 2px; font-size: 12.5px; color: var(--muted); }
+  .next .nthumb { display: inline-block; width: 40px; aspect-ratio: 16 / 9; vertical-align: middle; border-radius: 4px; background: #000 center/cover no-repeat; margin-inline-end: 6px; }
+  .next .queued { color: var(--gold); font-weight: 600; }
+  #list li.qnext .t::after { content: attr(data-q); margin-inline-start: 6px; font-size: 11px; color: var(--gold); font-weight: 600; }
   /* laser: the finger draws a red dot on the projector */
   .plaser[aria-pressed="true"] { color: #ff4040; }
   body.plaser-on .pslide-main { touch-action: none; outline: 2px solid #ff4040; outline-offset: -2px; }
@@ -604,6 +625,8 @@
         <button id="linkVideo"><svg><use href="#i-download"/></svg><span data-s="dlVideo"></span></button>
         <button id="linkMp3"><svg><use href="#i-music"/></svg><span>MP3</span></button>
       </div>
+      <button id="ytSearchBtn" class="yt-search-btn" hidden><svg><use href="#i-search"/></svg><span></span></button>
+      <div id="ytResults" class="yt-results" hidden></div>
       <div id="dlList" class="dl-list"></div>
     </section>
 
@@ -627,6 +650,7 @@
       <button data-a="stop"><svg><use href="#i-stop"/></svg><span data-s="stop"></span></button>
       <button id="cdBtn" class="cd"><svg><use href="#i-timer"/></svg><span id="cdLabel"></span></button>
       <button data-a="karaoke" id="karaokeBtn" class="karaoke"><svg><use href="#i-mic"/></svg><span id="karaokeLabel"></span></button>
+      <button data-a="fadeOut" id="fadeOutBtn"><svg viewBox="0 0 24 24"><path d="M3 6h4v12H3zM9.5 9h3.5v9H9.5zM15.5 12.5H18V18h-2.5zM20.5 15.5H22V18h-1.5z" fill="currentColor"/></svg><span data-s="fadeOut"></span></button>
     </div>
     <!-- The countdown opens right under its button, where the finger is -->
     <div id="cdPanel" class="card cd-panel" hidden>
@@ -668,6 +692,7 @@
         <button id="autoNextBtn" class="tog" data-s="autoNext"></button>
         <button id="loopBtn" class="tog" data-s="loop"></button>
         <button id="subsBtn" class="tog" data-s="subtitles" hidden></button>
+        <button id="evenBtn" class="tog" data-s="evenVolume" hidden></button>
       </div>
     </section>
     
@@ -773,6 +798,14 @@
   <div class="ptree-sheet" role="dialog" aria-modal="true">
     <div class="pask-body"><b id="pAskTitle" dir="auto"></b><p id="pAskText" dir="auto"></p>
       <div class="prow"><button id="pAskNo" class="pmid" data-s="cancel"></button><button id="pAskYes" class="pmid primary"></button></div></div>
+  </div>
+</div>
+<!-- A video in the list: play it now, or right after the one playing -->
+<div id="itemSheet" class="ptree pask" hidden>
+  <div class="ptree-sheet" role="dialog" aria-modal="true">
+    <div class="pask-body"><b id="itemSheetTitle" dir="auto"></b>
+      <div class="prow"><button id="itemNext" class="pmid" data-s="playAfter"></button><button id="itemPlay" class="pmid primary" data-s="playNow"></button></div>
+      <button id="itemCancel" class="pmid" data-s="cancel"></button></div>
   </div>
 </div>
 <!-- Search the words of the slides; a number goes to that slide -->

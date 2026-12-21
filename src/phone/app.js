@@ -27,7 +27,9 @@ const S = {
     vocalRemover: 'Vocal remover', presetKaraoke: 'Karaoke', presetOriginal: 'Original', presetVocals: 'Vocals only', vocalsLabel: 'Vocals', musicLabel: 'Music',
     screensTitle: 'Screens', thisWindow: 'This window', allScreens: 'All screens', screenN: 'Screen {n}', fullscreen: 'Full screen',
     audioStandby: 'Standby screen for sound only',
-    linkPh: 'Paste a YouTube link', paste: 'Paste', playNow: 'Play now', dlVideo: 'Download', sent: 'Sent ✓',
+    linkPh: 'YouTube link, or words to search', paste: 'Paste', playNow: 'Play now', dlVideo: 'Download', sent: 'Sent ✓',
+    ytSearch: 'Search YouTube: “{q}”', ytSearching: 'Searching YouTube…', ytNone: 'Nothing found on YouTube', ytFailed: 'YouTube search didn’t work: {e}', ytOld: 'Update Ma3madan Play on the computer to search YouTube from here.',
+    addToList: 'Add', fadeOut: 'Fade out', evenVolume: 'Even volume', playAfter: 'Play after this', queuedTag: 'next', nextQueued: 'Next (you picked): ',
     countdown: 'Countdown', cdStop: 'Stop the countdown', cdMsgPh: 'Message above the time', cdStart: 'Start', cdSound: 'Sound',
     cdLook_ring: 'Ring', cdLook_sand: 'Hourglass', cdLook_flip: 'Flip', cdLook_big: 'Bar', cdLook_corner: 'Corner',
     karaoke: 'Karaoke', removeVocals: 'No vocals', separating: 'Separating… {n}%',
@@ -85,7 +87,9 @@ const S = {
     vocalRemover: 'إزالة الصوت', presetKaraoke: 'كاريوكي', presetOriginal: 'الأصلي', presetVocals: 'الغناء فقط', vocalsLabel: 'الغناء', musicLabel: 'الموسيقى',
     screensTitle: 'الشاشات', thisWindow: 'هذه النافذة', allScreens: 'كل الشاشات', screenN: 'شاشة {n}', fullscreen: 'ملء الشاشة',
     audioStandby: 'شاشة الانتظار مع الصوت فقط',
-    linkPh: 'الصق رابط يوتيوب', paste: 'لصق', playNow: 'تشغيل الآن', dlVideo: 'تحميل', sent: 'تم ✓',
+    linkPh: 'رابط يوتيوب، أو كلمات للبحث', paste: 'لصق', playNow: 'تشغيل الآن', dlVideo: 'تحميل', sent: 'تم ✓',
+    ytSearch: 'ابحث في يوتيوب: «{q}»', ytSearching: 'جارٍ البحث في يوتيوب…', ytNone: 'لا توجد نتائج في يوتيوب', ytFailed: 'تعذر البحث في يوتيوب: {e}', ytOld: 'حدّث «معمدان بلاي» على الكمبيوتر للبحث في يوتيوب من هنا.',
+    addToList: 'إضافة', fadeOut: 'إنهاء تدريجي', evenVolume: 'صوت متساوٍ', playAfter: 'تشغيل بعد الحالي', queuedTag: 'التالي', nextQueued: 'التالي (اخترته): ',
     countdown: 'عدّ تنازلي', cdStop: 'إيقاف العدّ', cdMsgPh: 'رسالة فوق الوقت', cdStart: 'ابدأ', cdSound: 'صوت',
     cdLook_ring: 'دائرة', cdLook_sand: 'ساعة رملية', cdLook_flip: 'أرقام', cdLook_big: 'شريط', cdLook_corner: 'الركن',
     karaoke: 'كاريوكي', removeVocals: 'إزالة الصوت', separating: 'جارٍ الفصل… {n}%',
@@ -367,6 +371,7 @@ function wireChannels(ctl, img, c, target, my) {
     else if (m.type === 'thumb' && conns[m.app]) arrived(m);
     else if (m.type === 'deck' && conns[m.app]?.onDeck) conns[m.app].onDeck(m);
     else if (m.type === 'search' && conns[m.app]?.onSearch) conns[m.app].onSearch(m);
+    else if (m.type === 'ytsearch' && conns[m.app]?.onYtSearch) conns[m.app].onYtSearch(m);
   };
   const whole = MaLink.assembler();
   // Only real pictures are shown (nothing else can slip into the page through them).
@@ -612,6 +617,7 @@ function applyThumb(id, v) {
   const el = document.querySelector(`#list li[data-id="${CSS.escape(id)}"] .th`);
   const data = thumbs.get(id + ':' + v);
   if (el && data) { el.style.backgroundImage = `url('${data}')`; el.innerHTML = ''; }
+  if (id === st.nextId) renderNextUp();
 }
 
 document.addEventListener('click', e => {
@@ -624,7 +630,7 @@ $('vol').addEventListener('input', e => { clearTimeout(volTimer); volTimer = set
 function render() {
   if (st.lang && st.lang !== lang && currentTab === 'play') setLang(st.lang);
   $('title').textContent = st.title || t('nothing');
-  $('next').textContent = st.next ? t('next') + st.next : '';
+  renderNextUp();
   $('playBtn').querySelector('use').setAttribute('href', st.paused === false ? '#i-pause' : '#i-play');
   $('blackBtn').classList.toggle('on', !!st.black);
   $('freezeBtn').classList.toggle('on', !!st.frozen);
@@ -638,14 +644,14 @@ function render() {
   $('count').textContent = st.items ? t('videos', { n: st.items.length }) : '';
   const list = $('list');
   // Rebuild the list only when it changed (the state arrives several times a second while playing).
-  const listKey = JSON.stringify([st.items, st.playingId, query, lang]);
+  const listKey = JSON.stringify([st.items, st.playingId, st.queued, query, lang]);
   if (list.dataset.key !== listKey) {
     list.dataset.key = listKey;
     list.innerHTML = shownItems().map(it => `
-      <li data-id="${esc(it.id)}" class="${it.id === st.playingId ? 'playing' : ''} ${it.missing ? 'missing' : ''}">
+      <li data-id="${esc(it.id)}" class="${it.id === st.playingId ? 'playing' : ''} ${it.missing ? 'missing' : ''} ${it.id === st.queued ? 'qnext' : ''}" data-q="${esc(t('queuedTag'))}">
         <span class="th">${it.thumb ? '' : '<svg><use href="#i-music"/></svg>'}</span>
         <span class="t" dir="auto">${esc(it.loading ? t('adding') : it.title)}${it.online && !it.loading ? `<small class="sub">${esc(t('online'))}</small>` : ''}</span><span class="d">${it.duration ? fmt(it.duration) : ''}</span></li>`).join('');
-    for (const li of list.querySelectorAll('li')) li.onclick = () => send({ action: 'play', id: li.dataset.id });
+    for (const li of list.querySelectorAll('li')) holdOrTap(li, () => send({ action: 'play', id: li.dataset.id }), () => itemMenu(li.dataset.id));
     // Thumbnails come over the same connection, once each.
     for (const it of st.items || []) {
       if (!it.thumb) continue;
@@ -1262,7 +1268,90 @@ $('searchInput').addEventListener('input', e => { query = e.target.value; render
 
 // A YouTube link: Play now (online), or download it to the computer.
 const isLink = v => /^https?:\/\/\S+\.\S+/i.test(v.trim());
-function renderLinkActions() { $('linkActions').hidden = !isLink($('linkInput').value); }
+function renderLinkActions() {
+  const v = $('linkInput').value.trim();
+  $('linkActions').hidden = !isLink(v);
+  // Words, not a link: search YouTube (on the computer, which has yt-dlp).
+  const words = !isLink(v) && v.length >= 2;
+  $('ytSearchBtn').hidden = !words;
+  if (words) $('ytSearchBtn').querySelector('span').textContent = t('ytSearch', { q: v });
+  if (!v) { ytQ = ''; $('ytResults').hidden = true; $('ytResults').innerHTML = ''; }
+}
+// ---------- YouTube search ----------
+let ytQ = '', ytOpen = -1;
+function ytSearch() {
+  const q = $('linkInput').value.trim();
+  if (isLink(q) || q.length < 2) return;
+  $('linkInput').blur();
+  ytQ = q; ytOpen = -1;
+  const box = $('ytResults');
+  box.hidden = false;
+  if (!(st.caps || []).includes('ytsearch')) { box.innerHTML = `<p class="yt-note">${esc(t('ytOld'))}</p>`; return; }
+  box.innerHTML = `<p class="yt-note"><i class="mini-spin"></i> ${esc(t('ytSearching'))}</p>`;
+  if (!conns.play.send({ type: 'ytsearch', q })) box.innerHTML = `<p class="yt-note">${esc(t('notSent'))}</p>`;
+}
+$('ytSearchBtn').onclick = ytSearch;
+$('linkInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (isLink($('linkInput').value)) $('linkPlay').click(); else ytSearch(); } });
+conns.play.onYtSearch = m => {
+  if (m.q !== ytQ) return;
+  const box = $('ytResults');
+  if (!m.ok) { box.innerHTML = `<p class="yt-note">${esc(t('ytFailed', { e: m.error || '' }))}</p>`; return; }
+  const list = (m.list || []).filter(r => /^[\w-]{11}$/.test(r.id));
+  if (!list.length) { box.innerHTML = `<p class="yt-note">${esc(t('ytNone'))}</p>`; return; }
+  box.innerHTML = list.map((r, i) => `<div class="ytr" data-i="${i}">
+    <button class="ytr-main"><span class="ytr-th" style="background-image:url('https://i.ytimg.com/vi/${r.id}/mqdefault.jpg')">${r.duration ? `<i>${fmt(r.duration)}</i>` : ''}</span>
+      <span class="ytr-tx"><b dir="auto">${esc(r.title)}</b><small dir="auto">${esc(r.channel || '')}</small></span></button>
+    <div class="ytr-acts" hidden>
+      <button data-m="stream" class="primary"><svg><use href="#i-play"/></svg><span>${esc(t('playNow'))}</span></button>
+      <button data-m="add"><svg><use href="#i-list"/></svg><span>${esc(t('addToList'))}</span></button>
+      <button data-m="video"><svg><use href="#i-download"/></svg><span>${esc(t('dlVideo'))}</span></button>
+      <button data-m="mp3"><svg><use href="#i-music"/></svg><span>MP3</span></button>
+    </div></div>`).join('');
+  for (const row of box.querySelectorAll('.ytr')) {
+    const r = list[Number(row.dataset.i)], url = `https://www.youtube.com/watch?v=${r.id}`;
+    row.querySelector('.ytr-main').onclick = () => {
+      for (const a of box.querySelectorAll('.ytr-acts')) a.hidden = a.parentElement !== row || !a.hidden;
+    };
+    for (const b of row.querySelectorAll('[data-m]')) b.onclick = () => {
+      send({ action: 'link', url, mode: b.dataset.m });
+      const label = b.querySelector('span'), old = label.textContent;
+      b.classList.add('sent'); label.textContent = t('sent');
+      setTimeout(() => { b.classList.remove('sent'); label.textContent = old; }, 1400);
+    };
+  }
+};
+// ---------- what plays next ----------
+function renderNextUp() {
+  const el = $('next');
+  if (!st.next) { el.innerHTML = ''; return; }
+  const it = (st.items || []).find(x => x.id === st.nextId);
+  const data = it?.thumb ? thumbs.get(it.id + ':' + it.thumb) : null;
+  const key = JSON.stringify([st.next, st.nextId, st.queued, !!data, lang]);
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.innerHTML = `${data ? `<i class="nthumb" style="background-image:url('${data}')"></i>` : ''}<span class="${st.queued && st.queued === st.nextId ? 'queued' : ''}">${esc(st.queued && st.queued === st.nextId ? t('nextQueued') : t('next'))}</span><bdi>${esc(st.next)}</bdi>`;
+}
+// A list item: a tap plays it; holding it opens "Play now / Play after this".
+function holdOrTap(el, tap, hold) {
+  let timer = null, held = false, x0 = 0, y0 = 0;
+  el.addEventListener('pointerdown', e => { held = false; x0 = e.clientX; y0 = e.clientY; timer = setTimeout(() => { held = true; timer = null; if (navigator.vibrate) navigator.vibrate(20); hold(); }, 500); });
+  el.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) { clearTimeout(timer); timer = null; } });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => { clearTimeout(timer); timer = null; });
+  el.addEventListener('contextmenu', e => e.preventDefault());
+  el.addEventListener('click', () => { if (!held) tap(); held = false; });
+}
+function itemMenu(id) {
+  const it = (st.items || []).find(x => x.id === id);
+  if (!it) return;
+  $('itemSheetTitle').textContent = it.title;
+  $('itemNext').hidden = !(st.caps || []).includes('playNext') || id === st.playingId || !st.loaded;
+  $('itemNext').textContent = st.queued === id ? t('cancel') + ' · ' + t('playAfter') : t('playAfter');
+  $('itemNext').onclick = () => { $('itemSheet').hidden = true; send({ action: 'playNext', id: st.queued === id ? null : id }); };
+  $('itemPlay').onclick = () => { $('itemSheet').hidden = true; send({ action: 'play', id }); };
+  $('itemSheet').hidden = false;
+}
+$('itemCancel').onclick = () => { $('itemSheet').hidden = true; };
+$('itemSheet').addEventListener('click', e => { if (e.target === $('itemSheet')) $('itemSheet').hidden = true; });
 $('linkInput').addEventListener('input', renderLinkActions);
 $('pasteBtn').onclick = async () => {
   try { $('linkInput').value = (await navigator.clipboard.readText()).trim(); } catch { $('linkInput').focus(); }
@@ -1309,6 +1398,7 @@ $('cdStop').onclick = () => { send({ action: 'countdown', minutes: 0 }); $('cdPa
 
 for (const b of document.querySelectorAll('#speedSeg button')) b.onclick = () => send({ action: 'speed', r: Number(b.dataset.r) });
 $('autoNextBtn').onclick = () => send({ action: 'autoNext', on: !st.autoNext });
+$('evenBtn').onclick = () => send({ action: 'even', on: !st.even });
 $('loopBtn').onclick = () => send({ action: 'loop', on: !st.loop });
 $('subsBtn').onclick = () => send({ action: 'subs', on: !st.subsOn });
 
@@ -1385,6 +1475,12 @@ function renderMore() {
   // playback options
   for (const b of document.querySelectorAll('#speedSeg button')) b.classList.toggle('on', Number(b.dataset.r) === (st.speed || 1));
   $('autoNextBtn').classList.toggle('on', !!st.autoNext);
+  // Newer computers only (an older Ma3madan Play doesn't know these).
+  const has = k => (st.caps || []).includes(k);
+  $('evenBtn').hidden = !has('even');
+  $('evenBtn').classList.toggle('on', !!st.even);
+  $('fadeOutBtn').hidden = !has('fadeOut');
+  $('fadeOutBtn').disabled = !st.loaded;
   $('loopBtn').classList.toggle('on', !!st.loop);
   $('subsBtn').hidden = !st.subs;
   $('subsBtn').classList.toggle('on', !!st.subsOn);
