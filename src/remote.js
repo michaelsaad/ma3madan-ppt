@@ -71,7 +71,7 @@ function devicesHtml() {
   if (!list.length) return '';
   return `<div class="r-devices"><b>${esc(t('phonesTitle'))}</b><ul>${list.sort((a, b) => (b.seen || 0) - (a.seen || 0)).map(d => {
     const live = (link.phones || []).find(p => p.deviceId === d.id);
-    return `<li><svg><use href="#i-phone"/></svg><span dir="auto" data-rename="${esc(d.id)}" title="${esc(t('phoneRename'))}">${esc(d.name)}</span>
+    return `<li><svg><use href="#i-phone"/></svg><span dir="auto" data-rename="${esc(d.id)}" aria-label="${esc(t('phoneRename'))}">${esc(d.name)}</span>
       <small class="${live ? 'live' : 'muted'}">${esc(live ? (live.route === 'relay' ? t('phoneRelay') : t('phoneConnected')) : t('phoneSeen', { d: ago(d.seen || d.added) }))}</small>
       <button class="ghost" data-forget="${esc(d.id)}">${esc(t('phoneForget'))}</button></li>`;
   }).join('')}</ul></div>`;
@@ -122,7 +122,7 @@ async function renderRemoteModal() {
       </details>
       <div class="actions">
         <button id="rOff" class="danger-btn">${esc(t('remoteOff'))}</button>
-        <button id="rNewKey" class="ghost" title="${esc(t('remoteNewKeyTip'))}">${esc(t('remoteNewKey'))}</button>
+        <button id="rNewKey" class="ghost" aria-label="${esc(t('remoteNewKeyTip'))}">${esc(t('remoteNewKey'))}</button>
         <span class="grow"></span>
         <button class="primary" data-close>${esc(t('ok'))}</button>
       </div>`;

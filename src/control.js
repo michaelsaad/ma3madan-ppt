@@ -242,9 +242,8 @@ function itemRow(p, list, order) {
   el.innerHTML = `${order ? `<span class="order">${order}</span>` : ''}<div class="thumb" ${thumb ? `style="background-image:url('${thumb.replace(/'/g, '%27')}')"` : ''}></div>
     <div class="meta"><div class="name">${live ? '<span class="live-dot"></span>' : ''}${esc(r?.name ? baseName(r.name) : baseName(p))}${next ? `<span class="badge next">${esc(t('upNext'))}</span>` : ''}</div>
     <div class="sub">${esc(folderOf(p))}${r?.slide > 1 ? ' · ' + esc(t('slideN', { n: r.slide })) : ''}</div></div>
-    <span class="acts">${order ? `<button class="icon ghost add x-prog" title="${esc(t('removeFromProgram'))}"><svg><use href="#i-x"/></svg></button>`
-      : !inProgram(p) ? `<button class="icon ghost add to-prog" title="${esc(t('addToProgram'))}"><svg><use href="#i-add"/></svg></button>` : ''}<button class="icon ghost more"><svg><use href="#i-more"/></svg></button></span>`;
-  el.title = p;
+    <span class="acts">${order ? `<button class="icon ghost add x-prog" aria-label="${esc(t('removeFromProgram'))}"><svg><use href="#i-x"/></svg></button>`
+      : !inProgram(p) ? `<button class="icon ghost add to-prog" aria-label="${esc(t('addToProgram'))}"><svg><use href="#i-add"/></svg></button>` : ''}<button class="icon ghost more"><svg><use href="#i-more"/></svg></button></span>`;
   el.onclick = e => { if (!e.target.closest('.acts')) openDeck(p); };
   el.ondblclick = e => { if (!e.target.closest('.acts')) openDeck(p).then(ok => ok && startShow(recentOf(p)?.slide || 1, p)); };
   el.querySelector('.x-prog')?.addEventListener('click', e => { e.stopPropagation(); removeFromProgram(p); });
@@ -378,7 +377,6 @@ function renderOnAir() {
   const back = show.named ? t('leaveNamed', { name: show.named }) : show.chain?.length ? t('backTo', { name: baseName(show.chain[show.chain.length - 1].path) }) : '';
   $('chainBtn').hidden = !back;
   $('chainBtn').querySelector('span').textContent = back;
-  $('chainBtn').title = back;
 }
 $('onAirBtn').onclick = () => { if (show.running && deckOf(show.path)) activate(deckOf(show.path).path); };
 $('chainBtn').onclick = () => api.showCmd({ action: 'back' });
@@ -404,9 +402,8 @@ function slideCard(d, s, opts = {}) {
   el.className = 'card' + (cur ? ' current' : '') + (!isLive(d) && s.index === selected ? ' selected' : '') + (s.hidden ? ' hidden-slide' : '');
   el.dataset.n = s.index;
   const src = thumbUrl(d, s.index);
-  el.innerHTML = `<div class="pic" ${src ? `style="background-image:url('${src.replace(/'/g, '%27')}')"` : ''}><span class="no">${s.index}</span>${s.clicks ? `<span class="anim" title="${esc(t('tClicks', { n: s.clicks }))}">✦ ${s.clicks}</span>` : ''}</div>
+  el.innerHTML = `<div class="pic" ${src ? `style="background-image:url('${src.replace(/'/g, '%27')}')"` : ''}><span class="no">${s.index}</span>${s.clicks ? `<span class="anim">✦ ${s.clicks}</span>` : ''}</div>
     <div class="cap">${esc(s.title || t('slideN', { n: s.index }))}</div>`;
-  el.title = s.title || '';
   el.onclick = () => {
     if (isLive(d)) { api.showCmd({ action: 'go', n: s.index }); if (opts.closeGrid) closePvGrid(); return; }
     selected = s.index;
@@ -436,10 +433,25 @@ function renderGrid(box, d, opts = {}) {
     wrap.scrollIntoView({ block: 'start' });
   };
   let jump = null;
+  box._jumpSize?.disconnect();
+  box.style.removeProperty('--jump-h');
   if (named && secs.length > 1) {
     jump = document.createElement('div');
-    jump.className = 'sec-jump';
+    const pinned = localStorage.getItem('pinSections') !== '0';
+    jump.className = 'sec-jump' + (pinned ? ' pinned' : '');
     box.appendChild(jump);
+    // Pinned, the row stays on top while the slides scroll under it (the section headings stop
+    // right below it).
+    const pin = document.createElement('button');
+    pin.className = 'icon ghost pin' + (pinned ? ' on' : '');
+    pin.setAttribute('aria-label', t(pinned ? 'unpinSections' : 'pinSections'));
+    pin.innerHTML = '<svg><use href="#i-pin"/></svg>';
+    pin.onclick = () => { localStorage.setItem('pinSections', pinned ? '0' : '1'); renderGrid(box, d, opts); };
+    if (pinned) {
+      box._jumpSize = new ResizeObserver(() => box.style.setProperty('--jump-h', jump.offsetHeight + 'px'));
+      box._jumpSize.observe(jump);
+    }
+    queueMicrotask(() => jump.appendChild(pin));
   }
   for (const sec of secs) {
     const wrap = document.createElement('div');
@@ -967,7 +979,7 @@ $('aboutBtn').onclick = async () => {
   });
 };
 
-api.onUpdateAvailable(info => { $('updateBtn').hidden = false; $('updateBtn').title = t('updateTo', { v: info.version }); });
+api.onUpdateAvailable(info => { $('updateBtn').hidden = false; $('updateBtn').setAttribute('aria-label', t('updateTo', { v: info.version })); });
 api.onUpdateProgress(p => { $('updateBtn').querySelector('span').textContent = `${Math.round(p * 100)}%`; });
 $('updateBtn').onclick = async () => {
   if (show.running) { toast(t('updateLater')); return; }

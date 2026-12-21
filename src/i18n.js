@@ -62,7 +62,6 @@ const STRINGS = {
     oneSection: '1 section',
     untitledSection: 'Untitled section',
     tSize: 'Slide size',
-    tClicks: '{n} animation clicks',
     fromStart: 'From the beginning',
     fromSelected: 'From this slide',
     startHere: 'Start here',
@@ -159,7 +158,7 @@ const STRINGS = {
     
     resumeAt: 'Continue from slide {n}',
     blackHeldLong: 'The audience sees black (B to turn it off; moving on turns it off too)',
-    endAgainBtn: 'Press again to end', endAgain: 'Press “End show” again to end it', escAgain: 'Press Esc again to end the show',
+    endAgainBtn: 'Press again to end', pinSections: 'Keep the sections on top', unpinSections: 'Let the sections scroll away', endAgain: 'Press “End show” again to end it', escAgain: 'Press Esc again to end the show',
   },
 };
 
@@ -172,6 +171,6 @@ function t(key, vars = {}) {
 function applyLang() {
   document.title = t('appName');
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
-  document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => { el.setAttribute('aria-label', t(el.dataset.i18nTitle)); });
   document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
 }

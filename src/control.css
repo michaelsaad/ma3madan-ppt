@@ -69,7 +69,12 @@ button.small { font-size: 12px; padding: 6px 10px; color: var(--muted); }
 button.icon { padding: 7px; }
 button.wide { width: 100%; }
 button.on { background: var(--gold-soft); border-color: var(--gold); color: var(--gold); }
-button.danger-btn:hover { border-color: var(--live); color: var(--danger); }
+/* Ending the show: always red, so it's easy to find; it takes two presses. */
+button.danger-btn { color: var(--danger); border-color: color-mix(in srgb, var(--live) 55%, transparent); background: color-mix(in srgb, var(--live) 12%, transparent); font-weight: 600; }
+button.danger-btn:hover { border-color: var(--live); background: color-mix(in srgb, var(--live) 22%, transparent); }
+button.danger-btn kbd { color: inherit; border-color: currentColor; opacity: .85; }
+button.danger-btn.armed { animation: endPulse .8s ease-in-out infinite alternate; }
+@keyframes endPulse { to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--live) 35%, transparent); } }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button kbd { margin-inline-start: 2px; }
 kbd {
@@ -197,11 +202,16 @@ body.side-hidden #side { visibility: hidden; }
 .grid-scroll { overflow-y: auto; padding: 8px 16px 24px; }
 .sec { margin-top: 10px; }
 .sec-head {
-  position: sticky; top: -8px; z-index: 2; background: var(--bg);
+  position: sticky; top: calc(-8px + var(--jump-h, 0px)); z-index: 2; background: var(--bg);
   display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line);
 }
 /* The sections' names on top of the slides: a click goes there. */
-.sec-jump { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 4px 4px; }
+.sec-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 4px 4px; }
+.sec-jump.pinned { position: sticky; top: -8px; z-index: 3; background: var(--bg); padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.sec { scroll-margin-top: var(--jump-h, 0px); }
+.sec-jump .pin { margin-inline-start: auto; padding: 5px; color: var(--muted); }
+.sec-jump .pin.on { color: var(--accent); background: transparent; border-color: transparent; }
+.sec-jump .pin svg { width: 16px; height: 16px; }
 .sec-jump .chip {
   padding: 5px 12px; border-radius: 999px; font-size: 13px; border: 1px solid var(--line); background: var(--panel); color: inherit;
   max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
