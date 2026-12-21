@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('api', {
   thumbData: (p, n, w) => ipcRenderer.invoke('thumb-data', p, n, w),
   thumbNeed: (p, list) => ipcRenderer.invoke('thumb-need', p, list),
   flashWindow: () => ipcRenderer.send('flash-window'),
+  laser: (sx, sy) => ipcRenderer.send('laser', sx, sy), // null: off
   // the phone link shared with Ma3madan Play (hub.js, link-page.js): only these channels
   link: {
     on: (ch, fn) => { if (LINK_IN.has(ch)) on(ch, fn); },

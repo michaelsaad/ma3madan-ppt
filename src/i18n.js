@@ -124,6 +124,7 @@ const STRINGS = {
     phoneRelay: "Connected (through a relay)",
     phoneSeen: "Last used {d}",
     phoneForget: "Forget",
+    phoneViewOnly: "View only",
     phoneRename: "Tap to rename",
     phoneForgetQ: "Forget “{n}”? It will have to scan the code again to connect.",
     linkShared: "The same connection also controls Ma3madan Play, which is open on this computer.",

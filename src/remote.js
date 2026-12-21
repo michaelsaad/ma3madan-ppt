@@ -28,7 +28,46 @@ LinkPage.onMessage = async m => {
     if (!(await openDeck(m.path, true))) return;
     LinkPage.send({ type: 'deck', peer: m.peer, path: m.path, deck: phoneDeck(deckOf(m.path)) });
   }
+  // A phone searches the words of the slides: just that phone gets the answer.
+  else if (m.type === 'search' && typeof m.q === 'string') {
+    LinkPage.send({ type: 'search', peer: m.peer, q: m.q, results: searchSlides(m.q) });
+  }
 };
+
+// ---------- search from the phone ----------
+// The live presentation first, then the program, then the other open ones. Arabic is matched
+// without its marks and with its letter forms made one (أ إ آ → ا, ة → ه, ى → ي), so a verse is
+// found however it's typed.
+const fold = s => String(s || '').toLowerCase()
+  .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+  .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+  .replace(/\s+/g, ' ');
+function searchSlides(q) {
+  const words = fold(q).trim().split(' ').filter(Boolean).slice(0, 6);
+  if (!words.length || fold(q).trim().length < 2) return [];
+  const order = [];
+  const add = d => { if (d && !order.includes(d)) order.push(d); };
+  if (show.running) add(deckOf(show.path));
+  for (const p of library.program) add(deckOf(p));
+  for (const d of open) add(d);
+  const out = [];
+  for (const d of order) {
+    const secs = sectionsOf(d);
+    for (const [i, s] of d.slides.entries()) {
+      const n = i + 1, sec = secs.find(x => n >= x.first && n < x.first + x.count)?.name || '';
+      const hay = fold([s.title, s.text, s.notes, sec].join('\n'));
+      if (!words.every(w => hay.includes(w))) continue;
+      // A bit of the words around the first match, to tell results apart.
+      const raw = [s.text || s.title || '', s.notes || ''].join('\n').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/\s+/g, ' ').trim(); // same length as its fold()
+      const at = fold(raw).indexOf(words[0]);
+      const from = Math.max(0, at - 30);
+      const snip = at < 0 ? '' : (from ? '…' : '') + raw.slice(from, from + 110) + (raw.length > from + 110 ? '…' : '');
+      out.push({ path: d.path, name: baseName(d.name), n, t: s.title || '', sec, snip, h: s.hidden ? 1 : 0 });
+      if (out.length >= 40) return out;
+    }
+  }
+  return out;
+}
 
 // ---------- a phone from "Nearby computers" asks to connect ----------
 const linkRequests = [];
@@ -65,6 +104,14 @@ const ago = ms => {
   const m = Math.round((Date.now() - ms) / 60000);
   return m < 2 ? t('agoNow') : m < 60 ? t('agoMin', { n: m }) : m < 48 * 60 ? t('agoHour', { n: Math.round(m / 60) }) : t('agoDay', { n: Math.round(m / 1440) });
 };
+// Phones set to "view only" (by their id): they see the show and change nothing.
+const viewers = () => (Array.isArray(settings.viewers) ? settings.viewers : []);
+function setViewer(id, on) {
+  const list = viewers().filter(x => x !== id);
+  if (on) list.push(id);
+  settings.viewers = list; api.setSetting('viewers', list);
+  pushRemote(); renderRemoteModal();
+}
 // The phones this computer trusts (for both apps): each can be forgotten on its own.
 function devicesHtml() {
   const list = link.devices || [];
@@ -73,6 +120,7 @@ function devicesHtml() {
     const live = (link.phones || []).find(p => p.deviceId === d.id);
     return `<li><svg><use href="#i-phone"/></svg><span dir="auto" data-rename="${esc(d.id)}" aria-label="${esc(t('phoneRename'))}">${esc(d.name)}</span>
       <small class="${live ? 'live' : 'muted'}">${esc(live ? (live.route === 'relay' ? t('phoneRelay') : t('phoneConnected')) : t('phoneSeen', { d: ago(d.seen || d.added) }))}</small>
+      <button class="ghost view-only ${viewers().includes(d.id) ? 'on' : ''}" data-viewer="${esc(d.id)}" aria-pressed="${viewers().includes(d.id)}">${esc(t('phoneViewOnly'))}</button>
       <button class="ghost" data-forget="${esc(d.id)}">${esc(t('phoneForget'))}</button></li>`;
   }).join('')}</ul></div>`;
 }
@@ -153,6 +201,7 @@ async function renderRemoteModal() {
     input.onkeydown = e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { done = true; body.dataset.html = ''; renderRemoteModal(); } };
     input.onblur = save;
   };
+  for (const b of body.querySelectorAll('[data-viewer]')) b.onclick = () => setViewer(b.dataset.viewer, !viewers().includes(b.dataset.viewer));
   for (const b of body.querySelectorAll('[data-forget]')) b.onclick = () => {
     const d = (link.devices || []).find(x => x.id === b.dataset.forget);
     if (d && confirm(t('phoneForgetQ', { n: d.name }))) LinkPage.op({ op: 'forget', id: d.id });
@@ -242,7 +291,7 @@ function liveShot(max = 640, limit = 70000) {
   for (const q of [0.7, 0.55, 0.4]) { const data = c.toDataURL('image/jpeg', q); if (data.length < limit || q === 0.4) return data; }
 }
 // What the phone can do with this version (a phone app newer or older than this one adapts).
-const REMOTE_CAPS = ['program', 'preview', 'back', 'screen', 'resume'];
+const REMOTE_CAPS = ['program', 'preview', 'back', 'screen', 'resume', 'search', 'laser', 'timer', 'viewers'];
 const phoneDeck = d => ({
   path: d.path, name: baseName(d.name), ratio: d.width / d.height, ready: d.ready, v: d.thumbs,
   sections: sectionsOf(d).map(s => ({ name: s.name, first: s.first, count: s.count })),
@@ -275,6 +324,7 @@ function remoteState() {
     // Where the show is: a custom show's name, and the presentations a link came from.
     named: show.running ? show.named || null : null,
     chain: show.running ? (show.chain || []).map(c => ({ path: c.path, name: baseName(c.path), slide: c.slide })) : [],
+    viewers: viewers(), // phones that only watch (the phone knows its own id)
     timer: timerStart ? { elapsed: (timerPausedAt || Date.now()) - timerStart - timerPaused, running: !timerPausedAt } : null,
   };
 }
@@ -293,6 +343,13 @@ const knownDeck = p => typeof p === 'string' && (library.program.some(x => same(
 // this computer: only the screen (the phone asks before replacing a show).
 async function remoteCommand(c) {
   if (c.path != null && !knownDeck(c.path)) return;
+  // A phone set to "view only" here (the choir's, say) sees the show but changes nothing.
+  if (typeof c.dev === 'string' && viewers().includes(c.dev)) return;
+  if (c.action === 'laser') { // a red dot on the projector where the finger is (often: no state push)
+    if (show.running && show.state !== 3 && show.state !== 4 && c.sx >= 0 && c.sx <= 1 && c.sy >= 0 && c.sy <= 1) api.laser(c.sx, c.sy);
+    else api.laser(null);
+    return;
+  }
   if (window.MP_DEBUG) console.log("remote", JSON.stringify(c));
   const startOn = async (p, n) => { if (await openDeck(p, true)) await startShow(Number.isInteger(n) && n > 0 ? n : 1, p, { ask: false, follow: false }); };
   switch (c.action) {

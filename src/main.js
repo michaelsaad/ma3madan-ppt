@@ -471,6 +471,44 @@ async function showCommand(c) {
   return show;
 }
 
+// ---------- the phone's laser pointer ----------
+// A red dot on the projector where the finger is on the phone's slide: a small see-through window,
+// on top, that never takes a click or the keyboard (the show keeps running under it). It goes
+// away when the finger leaves, and by itself after a moment without news.
+let laserWin = null, laserHide = null;
+const LASER = 44; // the window's size (the dot inside is smaller, with a glow)
+function laserAt(sx, sy) {
+  clearTimeout(laserHide);
+  const d = decks.get(String(show.path || '').toLowerCase());
+  if (sx == null || !show.running || !showRect || !d) { if (laserWin && !laserWin.isDestroyed()) laserWin.hide(); return; }
+  laserHide = setTimeout(() => laserAt(null), 1500);
+  // Where on the screen: the same letterbox as a click (showClick), in real pixels, then
+  // Electron's scaled ones.
+  const c = Array.isArray(showCrop) ? showCrop : [0, 0, 1, 1];
+  const win = (showRect.w * c[2]) / (showRect.h * c[3]), slide = d.info.width / d.info.height;
+  let fx = sx, fy = sy;
+  if (win > slide) { const w = slide / win; fx = (1 - w) / 2 + sx * w; } else { const h = win / slide; fy = (1 - h) / 2 + sy * h; }
+  fx = c[0] + fx * c[2]; fy = c[1] + fy * c[3];
+  const p = screen.screenToDipPoint({ x: Math.round(showRect.x + fx * showRect.w), y: Math.round(showRect.y + fy * showRect.h) });
+  if (!laserWin || laserWin.isDestroyed()) {
+    laserWin = new BrowserWindow({
+      width: LASER, height: LASER, frame: false, transparent: true, show: false, skipTaskbar: true, hasShadow: false,
+      focusable: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      webPreferences: { javascript: false },
+    });
+    laserWin.setIgnoreMouseEvents(true);
+    laserWin.setAlwaysOnTop(true, 'screen-saver');
+    laserWin.loadURL('data:text/html,' + encodeURIComponent('<html><body style="margin:0;background:transparent;overflow:hidden"><div style="position:absolute;left:12px;top:12px;width:20px;height:20px;border-radius:50%;background:radial-gradient(circle,#fff 0 18%,#ff2a2a 34%,rgba(255,30,30,.85) 60%,rgba(255,0,0,0) 72%);box-shadow:0 0 14px 5px rgba(255,40,40,.75)"></div></body></html>'));
+  }
+  laserWin.setBounds({ x: Math.round(p.x - LASER / 2), y: Math.round(p.y - LASER / 2), width: LASER, height: LASER });
+  if (!laserWin.isVisible()) { laserWin.showInactive(); laserWin.setAlwaysOnTop(true, 'screen-saver'); }
+}
+ipcMain.on('laser', (e, sx, sy) => {
+  if (e.sender !== controlWin?.webContents) return;
+  if (sx == null) laserAt(null);
+  else if (Number.isFinite(sx) && Number.isFinite(sy)) laserAt(Math.min(1, Math.max(0, sx)), Math.min(1, Math.max(0, sy)));
+});
+
 // A click on the slide in the presenter view becomes a real click on the projector, so links,
 // action buttons, video controls and animation triggers all work.
 // sx, sy: the spot on the slide (0..1), from the presenter view or the phone.

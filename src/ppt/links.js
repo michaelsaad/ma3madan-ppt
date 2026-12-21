@@ -220,6 +220,8 @@ function describe(file) {
     const title = sps.find(sp => placeholder(sp, ['title', 'ctrTitle']));
     out.title = textOf(title || { kids: [] }) || (sps.map(textOf).find(Boolean) || '');
     out.title = out.title.replace(/\s+/g, ' ').slice(0, 200);
+    // All the words on the slide, for search from the phone (a hymn's verse, a reading).
+    out.text = sps.map(textOf).filter(Boolean).join('\n').replace(/[ \t]+/g, ' ').slice(0, 4000);
     out.clicks = [...walk(tree)].filter(e => local(e.name) === 'cTn' && e.attrs.nodeType === 'clickEffect').length;
     const r = rels(read, target);
     const notesRel = Object.values(r).find(x => /notesSlide\d*\.xml$/.test(x.target));

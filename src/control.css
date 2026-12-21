@@ -353,6 +353,7 @@ body.dragging .drop-zone { display: grid; }
 .r-devices li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .r-devices li small { font-size: 12px; opacity: .75; }
 .r-devices li small.live { color: #30a46c; opacity: 1; }
+.r-devices li .view-only.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 
 /* "No internet here?": the Wi-Fi page */
 .r-lan { border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; margin-top: 12px; }
