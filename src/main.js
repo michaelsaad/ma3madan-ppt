@@ -3,10 +3,11 @@
 // PowerPoint itself shows the slides on the projector (animations, videos, fonts and links all
 // work as the author made them). This app is everything around it: the presenter view on the
 // laptop, sections and a slide grid, saved lists, and the phone remote.
-const { app, BrowserWindow, ipcMain, screen, dialog, shell, nativeTheme, nativeImage } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, screen, dialog, shell, nativeTheme, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const os = require('os');
 const { execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const ppt = require('./ppt/bridge');
@@ -21,7 +22,7 @@ const DECK_RE = /\.(pptx|ppt|ppsx|pps|pptm|ppsm)$/i;
 // Files a link in the slides may open straight away (documents and media, never programs).
 const SAFE_OPEN = /\.(pdf|jpe?g|png|gif|bmp|webp|tiff?|mp4|m4v|mov|wmv|avi|mkv|webm|mp3|wav|m4a|wma|aac|flac|ogg|txt)$/i;
 
-app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns,AllowWgcScreenCapturer');
 if (process.env.MP_SELFTEST) {
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.setPath('appData', process.env.MP_SELFTEST_DIR); // the shared phone link (hub.js) too: never the real one
@@ -260,15 +261,49 @@ let showRect = null; // the show window, in screen pixels
 let showCrop = null;
 let showCoversControls = false; // the show is full screen on the operator's own screen
 
-// What the page gets: the state plus the id to capture the show window for the live view.
+// Windows draws a yellow frame around a window that is being captured, on the projector too. Only
+// Windows 11 lets an app turn it off (and its privacy settings can forbid that). Capturing a whole
+// screen never draws it. So: a show that fills a screen of its own is captured as that screen;
+// anything else as its window, only where Windows leaves the frame out. Else: no live picture,
+// the slide's own picture is there instead.
+let frameless = Number(os.release().split('.')[2]) >= 20348;
+function checkFrameless() {
+  if (!frameless) return;
+  for (const root of ['HKCU', 'HKLM']) for (const sub of ['', '\\NonPackaged']) {
+    execFile('reg', ['query', `${root}\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\graphicsCaptureWithoutBorder${sub}`, '/v', 'Value'],
+      { windowsHide: true }, (_e, out) => { if (/\bDeny\b/i.test(out || '')) { frameless = false; sendShow(); } });
+  }
+}
+let screenSources = new Map(); // display id -> its id for capturing
+async function readScreenSources() {
+  try {
+    const list = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+    screenSources = new Map(list.filter(s => s.display_id).map(s => [String(s.display_id), s.id]));
+    sendShow();
+  } catch (e) { log('screens', e.message); }
+}
+function liveSourceId() {
+  if (!show.running || !showHwnd) return null;
+  if (showRect && !showCrop) {
+    const r = screen.screenToDipRect(null, { x: showRect.x, y: showRect.y, width: showRect.w, height: showRect.h });
+    const d = screen.getDisplayMatching(r), near = (a, b) => Math.abs(a - b) <= 2;
+    const fills = near(r.x, d.bounds.x) && near(r.y, d.bounds.y) && near(r.width, d.bounds.width) && near(r.height, d.bounds.height);
+    // Not the operator's own screen: this window would be in the picture.
+    if (fills && (d.id !== controlDisplay().id || process.env.MP_CAPTURE_SCREEN) && screenSources.has(String(d.id))) return screenSources.get(String(d.id));
+  }
+  return frameless ? `window:${showHwnd}:0` : null;
+}
+
+// What the page gets: the state plus the id to capture the show for the live view.
 // Also where the show is: inside a custom show (its name), and the presentations a link came from.
 const publicShow = () => ({
-  ...show, sourceId: show.running && showHwnd ? `window:${showHwnd}:0` : null, crop: show.running && showHwnd ? showCrop : null,
+  ...show, sourceId: liveSourceId(), crop: show.running && showHwnd ? showCrop : null,
   named: show.running && named && same(named.path, show.path) ? named.name : null,
   chain: show.running ? returnTo.map(r => ({ path: r.path, slide: r.slide })) : [],
 });
 let sentWhere = '';
-function sendShow() { const s = publicShow(); sentWhere = JSON.stringify([s.named, s.chain]); controlWin?.webContents.send('show-state', s); }
+const whereOf = s => JSON.stringify([s.named, s.chain, s.sourceId]);
+function sendShow() { const s = publicShow(); sentWhere = whereOf(s); controlWin?.webContents.send('show-state', s); }
 
 let polling = false, pollAgain = false;
 function poll() {
@@ -320,7 +355,7 @@ async function pollOnce() {
   if (changed) {
     if (s.running && s.path && s.slide) rememberSlide(s.path, s.slide);
     sendShow();
-  } else if (JSON.stringify([publicShow().named, publicShow().chain]) !== sentWhere) sendShow();
+  } else if (whereOf(publicShow()) !== sentWhere) sendShow();
 }
 
 // Presentations to come back to: a link in the slides started another one's show.
@@ -770,6 +805,8 @@ app.whenReady().then(() => {
   controlWin.webContents.on('did-finish-load', () => hub.pageReady());
   // A show still running from before (the app closed or crashed during it): take it over as it
   // is, same presentation, same slide. Nothing here ends or restarts it.
+  checkFrameless();
+  readScreenSources();
   firstPoll = poll();
   // The window first; the phone link a moment later (a slow computer opens faster).
   if (settings.remoteOn && (!process.env.MP_SELFTEST || process.env.MP_LINK_TEST)) setTimeout(() => hub.start(), process.env.MP_SELFTEST ? 0 : 2000);
@@ -778,6 +815,7 @@ app.whenReady().then(() => {
   screen.on('display-added', sendDisplays);
   screen.on('display-removed', sendDisplays);
   screen.on('display-metrics-changed', sendDisplays);
+  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => setTimeout(readScreenSources, 300));
   // A screen changed (projector plugged in, scaling or resolution changed) during a show: fill it again.
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => { if (show.running) setTimeout(() => placeShow(showTarget()).catch(() => {}), 500); });
   // Start the window helper now, not on the first show: it takes a second or two to load, and
